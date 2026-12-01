@@ -626,5 +626,7 @@
   "Couldn't load plugin configuration.": "无法加载插件配置。",
   "Configuration saved.": "配置已保存。",
   "Add your API key or configuration to use this plugin.": "请添加 API 密钥或配置以使用此插件。",
-  "Saved securely. Secret values are hidden after saving.": "已安全保存。敏感值在保存后将被隐藏。"
+  "Saved securely. Secret values are hidden after saving.": "已安全保存。敏感值在保存后将被隐藏。",
+  "Sign-in is currently unavailable.": "当前暂无法登录。",
+  "Suggested plugin:": "推荐插件："
 }

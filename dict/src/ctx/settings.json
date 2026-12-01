@@ -1228,5 +1228,17 @@
   "Prompt to run when triggered...": "触发时运行的提示词...",
   "Execution Identity": "执行身份",
   "managed by application menu": "由应用菜单管理",
-  "reserved for sidebar switching": "保留用于侧边栏切换"
+  "reserved for sidebar switching": "保留用于侧边栏切换",
+  "Not available on your plan": "当前套餐暂不支持",
+  ", not available, opens in your browser": "，当前暂不可用，将在浏览器中打开",
+  "(opens in your browser)": "（将在浏览器中打开）",
+  "Upgrade for access": "升级以获取使用权限",
+  "Higher limits on AI Pro": "升级 AI Pro 以获取更高配额",
+  "Start paid Pro for Argon & Neon": "开通付费 Pro 以使用 Argon 与 Neon",
+  "Higher limits on AI Ultra": "升级 AI Ultra 以获取更高配额",
+  "Upgrade to AI Ultra": "升级至 AI Ultra",
+  "Upgrade for highest rate limits": "升级以获取最高速率配额",
+  "Daily limit": "每日限额",
+  "Daily Limit": "每日限额",
+  "Checking access...": "正在检查访问权限..."
 }

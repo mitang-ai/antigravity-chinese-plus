@@ -83,6 +83,12 @@ test('reviewed component inventory catches omitted descriptions and changed upst
   const missingWallet = { ...dictionary, exact: { ...dictionary.exact } };
   delete missingWallet.exact['Organization prepaid wallet is empty'];
   assert.ok(checkInventory(missingWallet, v236Inventory).errors.some(e => e.includes('Organization prepaid wallet is empty')));
+  const v237Inventory = require('./fixtures/app-2.37.0-ui.json');
+  const v237 = checkInventory(dictionary, v237Inventory);
+  assert.equal(v237.ok, true, v237.errors.join('\n'));
+  const missingSuggestion = { ...dictionary, exact: { ...dictionary.exact } };
+  delete missingSuggestion.exact['Sign-in is currently unavailable.'];
+  assert.ok(checkInventory(missingSuggestion, v237Inventory).errors.some(e => e.includes('Sign-in is currently unavailable.')));
 });
 
 function extension(dir, version = '1.9.0', suffix = '') {

@@ -133,19 +133,32 @@ function getCandidateAsarPaths(platform = os.platform(), homedir = os.homedir())
   }
 }
 
+function cleanupOrphanPublishTemps(resourcesDir) {
+  try {
+    for (const entry of fs.readdirSync(resourcesDir)) {
+      if (entry.startsWith('.__asar_publish_tmp_')) {
+        try { fs.rmSync(path.join(resourcesDir, entry), { force: true }); } catch (_) {}
+      }
+    }
+  } catch (_) {}
+}
+
 // 冷启动断电与异常中断自愈守卫 (Cold-Boot Crash-Resilient Auto-Healing)
 function tryRecoverSwappedAsar(targetAsarPath) {
   if (!targetAsarPath) return false;
-  const swapOldPath = path.join(path.dirname(targetAsarPath), 'app.asar.swap-old');
+  const resourcesDir = path.dirname(targetAsarPath);
+  const swapOldPath = path.join(resourcesDir, 'app.asar.swap-old');
   if (!fs.existsSync(targetAsarPath) && fs.existsSync(swapOldPath)) {
     try {
       fs.renameSync(swapOldPath, targetAsarPath);
+      cleanupOrphanPublishTemps(resourcesDir);
       console.log(`🛡️ [冷启动崩溃自愈] 检测到断电/异常中断遗留的暂存文件 ${swapOldPath}，已自动安全复原为 ${targetAsarPath}！`);
       return true;
     } catch (e) {
       try {
         fs.copyFileSync(swapOldPath, targetAsarPath);
         fs.rmSync(swapOldPath, { force: true });
+        cleanupOrphanPublishTemps(resourcesDir);
         console.log(`🛡️ [冷启动崩溃自愈] 通过降级复制成功复原 ${targetAsarPath}！`);
         return true;
       } catch (copyErr) {}
@@ -925,7 +938,7 @@ function placeFileNoOverwrite(srcPath, destPath, expectedId, fsOps = fs) {
   const payload = fs.readFileSync(srcPath);
   const payloadSha = crypto.createHash('sha256').update(payload).digest('hex');
   if (payloadSha !== srcId.sha256 || (expectedId && payloadSha !== expectedId.sha256)) {
-    const mismatchErr = new Error(`Candidate changed before exclusive write: ${srcPath}`);
+    const mismatchErr = new Error(`Candidate changed before staged temp publish: ${srcPath}`);
     mismatchErr.code = 'ERR_CANDIDATE_MISMATCH';
     throw mismatchErr;
   }
@@ -933,8 +946,14 @@ function placeFileNoOverwrite(srcPath, destPath, expectedId, fsOps = fs) {
   const openFn = typeof fsOps.openSync === 'function' ? fsOps.openSync : fs.openSync;
   const writeFn = typeof fsOps.writeSync === 'function' ? fsOps.writeSync : fs.writeSync;
   const closeFn = typeof fsOps.closeSync === 'function' ? fsOps.closeSync : fs.closeSync;
+  const publishFn = typeof fsOps.publishNoOverwrite === 'function' ? fsOps.publishNoOverwrite : null;
+
+  const sameDirTmp = path.join(
+    path.dirname(destPath),
+    `.__asar_publish_tmp_${process.pid}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`
+  );
   const exclFlags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL;
-  const fd = openFn(destPath, exclFlags, 0o644);
+  const fd = openFn(sameDirTmp, exclFlags, 0o644);
   try {
     let written = 0;
     while (written < payload.length) {
@@ -943,26 +962,50 @@ function placeFileNoOverwrite(srcPath, destPath, expectedId, fsOps = fs) {
       written += n;
     }
     if (written !== payload.length) {
-      const ioErr = new Error(`Short exclusive write to ${destPath}: ${written}/${payload.length}`);
+      const ioErr = new Error(`Short write to temp publish file ${sameDirTmp}: ${written}/${payload.length}`);
       ioErr.code = 'EIO';
       throw ioErr;
     }
     try { fs.fsyncSync(fd); } catch (_) {}
   } catch (writeErr) {
     try { closeFn(fd); } catch (_) {}
-    try {
-      if (fs.existsSync(destPath)) {
-        const diskBuf = fs.readFileSync(destPath);
-        if (diskBuf.length <= payload.length) {
-          const diskSha = crypto.createHash('sha256').update(diskBuf).digest('hex');
-          const prefixSha = crypto.createHash('sha256').update(payload.subarray(0, diskBuf.length)).digest('hex');
-          if (diskSha === prefixSha) fs.rmSync(destPath, { force: true });
-        }
-      }
-    } catch (_) {}
+    try { if (fs.existsSync(sameDirTmp)) fs.rmSync(sameDirTmp, { force: true }); } catch (_) {}
     throw writeErr;
   }
   closeFn(fd);
+
+  const verifiedTmpId = getFileIdentity(sameDirTmp);
+  if (!verifiedTmpId || verifiedTmpId.sha256 !== payloadSha) {
+    try { fs.rmSync(sameDirTmp, { force: true }); } catch (_) {}
+    const verifyErr = new Error(`Staged temp publish verification failed: ${sameDirTmp}`);
+    verifyErr.code = 'ERR_TEMP_PUBLISH_VERIFY';
+    throw verifyErr;
+  }
+
+  try {
+    if (publishFn) {
+      publishFn(sameDirTmp, destPath, verifiedTmpId);
+    } else if (hardLinkAllowed) {
+      linkFn(sameDirTmp, destPath);
+    } else {
+      const noAtomicErr = new Error(`No atomic non-overwrite publish primitive available for ${destPath}`);
+      noAtomicErr.code = 'ERR_ATOMIC_PUBLISH_UNSUPPORTED';
+      throw noAtomicErr;
+    }
+  } catch (pubErr) {
+    try { if (fs.existsSync(sameDirTmp)) fs.rmSync(sameDirTmp, { force: true }); } catch (_) {}
+    if (pubErr && ['EXDEV', 'ENOTSUP', 'ENOSYS', 'EPERM', 'EACCES'].includes(pubErr.code)) {
+      const unsupportedErr = new Error(
+        `Atomic non-overwrite publish unavailable on ${path.dirname(destPath)} (${pubErr.code})`
+      );
+      unsupportedErr.code = 'ERR_ATOMIC_PUBLISH_UNSUPPORTED';
+      unsupportedErr.cause = pubErr;
+      throw unsupportedErr;
+    }
+    throw pubErr;
+  }
+
+  try { if (fs.existsSync(sameDirTmp)) fs.rmSync(sameDirTmp, { force: true }); } catch (_) {}
   try { fs.rmSync(srcPath, { force: true }); } catch (_) {}
   return payloadSha;
 }
@@ -1043,6 +1086,123 @@ function commitCandidateSwap({
     return { status: upstreamConflictStatus, reasonCode, sourceFingerprint: sourceId.fp, rollbackErrors: [] };
   };
 
+  const handleUnexpectedMovedTarget = ({ phase, movedPath, movedId, fallbackError = null }) => {
+    const cleanStaleStagedMetaForWrongStaged = () => {
+      if (movedPath === stagedAsar && stagedMetaPath && fs.existsSync(stagedMetaPath)) {
+        try {
+          const sm = JSON.parse(fs.readFileSync(stagedMetaPath, 'utf8'));
+          if (sm && sm.sourceFingerprint === sourceId.fp && sm.stagedFingerprint === candidateId.fp) {
+            fs.rmSync(stagedMetaPath, { force: true });
+          }
+        } catch (_) {}
+      }
+    };
+
+    const isolatePreservedUpstream = () => {
+      if (movedPath === swapOldAsar) {
+        return movedPath;
+      }
+      cleanStaleStagedMetaForWrongStaged();
+      const preservedPath = path.join(
+        path.dirname(asarPath),
+        `app.asar.upstream-preserved-${process.pid}-${Date.now()}`
+      );
+      try {
+        if (!fs.existsSync(preservedPath)) {
+          renameFn(movedPath, preservedPath);
+          return preservedPath;
+        }
+      } catch (_) {}
+      return movedPath;
+    };
+
+    if (!movedId) {
+      return finalizeUpstreamPreserved('MOVED_SOURCE_MISSING');
+    }
+
+    if (fs.existsSync(asarPath)) {
+      if (phase === 'forward_swap') {
+        return finalizeUpstreamPreserved('UPSTREAM_UPDATED_RIGHT_AFTER_MOVE');
+      }
+      const existingTargetId = getFileIdentity(asarPath);
+      if (existingTargetId && existingTargetId.sha256 === movedId.sha256) {
+        if (movedPath !== swapOldAsar && fs.existsSync(movedPath)) {
+          try { fs.rmSync(movedPath, { force: true }); } catch (_) {}
+        }
+        return finalizeUpstreamPreserved('UPSTREAM_UPDATED_DURING_ROLLBACK');
+      }
+      const preservedPath = isolatePreservedUpstream();
+      const occErr = fallbackError || new Error(`Target occupied while protecting moved upstream package at ${preservedPath}`);
+      return {
+        status: 'error',
+        error: occErr,
+        rollbackErrors: [{ step: 'restore_moved_upstream', from: preservedPath, to: asarPath, preservedPath, error: occErr }],
+        recovery: {
+          asarExists: fs.existsSync(asarPath),
+          swapOldExists: fs.existsSync(swapOldAsar),
+          stagedExists: stagedAsar ? fs.existsSync(stagedAsar) : false,
+          stagedMetaExists: stagedMetaPath ? fs.existsSync(stagedMetaPath) : false,
+          tempNewExists: !stagedAsar && restoreTargetPath ? fs.existsSync(restoreTargetPath) : false,
+          originalFileLocation: fs.existsSync(swapOldAsar) ? swapOldAsar : null,
+          preservedUpstreamLocation: preservedPath
+        }
+      };
+    }
+
+    try {
+      placeFileNoOverwrite(movedPath, asarPath, movedId, fsOps);
+      cleanStaleStagedMetaForWrongStaged();
+      if (phase === 'forward_swap') swappedOld = false;
+      else placedPatched = false;
+      return finalizeUpstreamPreserved(
+        phase === 'forward_swap' ? 'RESTORED_MOVED_UPSTREAM_PACKAGE' : 'RESTORED_MOVED_UPSTREAM_DURING_ROLLBACK'
+      );
+    } catch (restoreMovedErr) {
+      if (restoreMovedErr && restoreMovedErr.code === 'EEXIST') {
+        if (movedPath !== swapOldAsar && fs.existsSync(movedPath)) {
+          const curTargetId = getFileIdentity(asarPath);
+          if (curTargetId && curTargetId.sha256 === movedId.sha256) {
+            try { fs.rmSync(movedPath, { force: true }); } catch (_) {}
+          } else {
+            const preservedPath = isolatePreservedUpstream();
+            return {
+              status: 'error',
+              error: restoreMovedErr,
+              rollbackErrors: [{ step: 'restore_moved_upstream', from: preservedPath, to: asarPath, preservedPath, error: restoreMovedErr }],
+              recovery: {
+                asarExists: fs.existsSync(asarPath),
+                swapOldExists: fs.existsSync(swapOldAsar),
+                stagedExists: stagedAsar ? fs.existsSync(stagedAsar) : false,
+                stagedMetaExists: stagedMetaPath ? fs.existsSync(stagedMetaPath) : false,
+                tempNewExists: !stagedAsar && restoreTargetPath ? fs.existsSync(restoreTargetPath) : false,
+                originalFileLocation: fs.existsSync(swapOldAsar) ? swapOldAsar : null,
+                preservedUpstreamLocation: preservedPath
+              }
+            };
+          }
+        }
+        cleanStaleStagedMetaForWrongStaged();
+        return finalizeUpstreamPreserved('SUPERSEDED_MOVED_UPSTREAM_PACKAGE');
+      }
+      const preservedPath = isolatePreservedUpstream();
+      lastError = restoreMovedErr;
+      return {
+        status: 'error',
+        error: restoreMovedErr,
+        rollbackErrors: [{ step: 'restore_moved_upstream', from: preservedPath, to: asarPath, preservedPath, error: restoreMovedErr }],
+        recovery: {
+          asarExists: fs.existsSync(asarPath),
+          swapOldExists: fs.existsSync(swapOldAsar),
+          stagedExists: stagedAsar ? fs.existsSync(stagedAsar) : false,
+          stagedMetaExists: stagedMetaPath ? fs.existsSync(stagedMetaPath) : false,
+          tempNewExists: !stagedAsar && restoreTargetPath ? fs.existsSync(restoreTargetPath) : false,
+          originalFileLocation: fs.existsSync(swapOldAsar) ? swapOldAsar : null,
+          preservedUpstreamLocation: preservedPath
+        }
+      };
+    }
+  };
+
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     if (typeof onBeforeSwapAttempt === 'function') {
       onBeforeSwapAttempt({ attempt, asarPath, sourceFingerprint: sourceId.fp });
@@ -1071,35 +1231,11 @@ function commitCandidateSwap({
 
         const movedId = getFileIdentity(swapOldAsar);
         if (!movedId || movedId.sha256 !== sourceId.sha256) {
-          if (fs.existsSync(asarPath)) {
-            return finalizeUpstreamPreserved('UPSTREAM_UPDATED_RIGHT_AFTER_MOVE');
-          }
-          if (movedId) {
-            try {
-              placeFileNoOverwrite(swapOldAsar, asarPath, movedId, fsOps);
-              swappedOld = false;
-              return finalizeUpstreamPreserved('RESTORED_MOVED_UPSTREAM_PACKAGE');
-            } catch (restoreMovedErr) {
-              if (restoreMovedErr && restoreMovedErr.code === 'EEXIST') {
-                return finalizeUpstreamPreserved('SUPERSEDED_MOVED_UPSTREAM_PACKAGE');
-              }
-              lastError = restoreMovedErr;
-              return {
-                status: 'error',
-                error: restoreMovedErr,
-                rollbackErrors: [{ step: 'restore_moved_upstream', from: swapOldAsar, to: asarPath, error: restoreMovedErr }],
-                recovery: {
-                  asarExists: fs.existsSync(asarPath),
-                  swapOldExists: fs.existsSync(swapOldAsar),
-                  stagedExists: stagedAsar ? fs.existsSync(stagedAsar) : false,
-                  stagedMetaExists: stagedMetaPath ? fs.existsSync(stagedMetaPath) : false,
-                  tempNewExists: !stagedAsar && restoreTargetPath ? fs.existsSync(restoreTargetPath) : false,
-                  originalFileLocation: fs.existsSync(swapOldAsar) ? swapOldAsar : null
-                }
-              };
-            }
-          }
-          return finalizeUpstreamPreserved('MOVED_SOURCE_MISSING');
+          return handleUnexpectedMovedTarget({
+            phase: 'forward_swap',
+            movedPath: swapOldAsar,
+            movedId
+          });
         }
       }
 
@@ -1178,26 +1314,50 @@ function commitCandidateSwap({
       return finalizeUpstreamPreserved('UPSTREAM_UPDATED_DURING_ROLLBACK');
     }
     if (liveId && liveId.sha256 === candidateId.sha256) {
+      let rollbackDest = null;
+      let rollbackStep = 'restore_patched';
       try {
         if (restoreTargetPath === stagedAsar && stagedAsar) {
           if (!fs.existsSync(stagedAsar)) {
+            rollbackDest = stagedAsar;
+            rollbackStep = 'restore_staged';
             renameFn(asarPath, stagedAsar);
           } else {
+            rollbackDest = candidateWorkPath;
+            rollbackStep = 'restore_staged';
             if (fs.existsSync(candidateWorkPath)) fs.rmSync(candidateWorkPath, { force: true });
             renameFn(asarPath, candidateWorkPath);
           }
         } else if (restoreTargetPath) {
+          rollbackDest = restoreTargetPath;
+          rollbackStep = 'restore_patched';
           if (fs.existsSync(restoreTargetPath)) fs.rmSync(restoreTargetPath, { force: true });
           renameFn(asarPath, restoreTargetPath);
         } else {
-          fs.rmSync(asarPath, { force: true });
+          rollbackDest = candidateWorkPath;
+          rollbackStep = 'restore_patched';
+          if (fs.existsSync(candidateWorkPath)) fs.rmSync(candidateWorkPath, { force: true });
+          renameFn(asarPath, candidateWorkPath);
+        }
+
+        const movedRollbackId = getFileIdentity(rollbackDest);
+        if (!movedRollbackId || movedRollbackId.sha256 !== candidateId.sha256) {
+          return handleUnexpectedMovedTarget({
+            phase: 'rollback_placed',
+            movedPath: rollbackDest,
+            movedId: movedRollbackId,
+            fallbackError: lastError
+          });
+        }
+        if (!restoreTargetPath && rollbackDest === candidateWorkPath && fs.existsSync(candidateWorkPath)) {
+          fs.rmSync(candidateWorkPath, { force: true });
         }
         placedPatched = false;
       } catch (rbErr1) {
         rollbackErrors.push({
-          step: restoreTargetPath === stagedAsar ? 'restore_staged' : 'restore_patched',
+          step: rollbackStep,
           from: asarPath,
-          to: restoreTargetPath || candidateWorkPath,
+          to: rollbackDest || restoreTargetPath || candidateWorkPath,
           error: rbErr1
         });
       }
@@ -1568,6 +1728,9 @@ function install(customPath, options = {}) {
       }
 
       console.error('\n⚠️ [安全回滚触发] ASAR 替换失败，正在执行出厂原件自动回滚...');
+      if (swapOutcome.recovery?.preservedUpstreamLocation) {
+        console.error(`ℹ️ 并发到达的官方新版包已保全于: ${swapOutcome.recovery.preservedUpstreamLocation}`);
+      }
       if (rollbackErrors.length === 0 && fs.existsSync(tempNewAsar)) {
         try { fs.rmSync(tempNewAsar, { force: true }); } catch (_) {}
       }
@@ -2109,7 +2272,7 @@ function commitStagedSwap(asarPath, options = {}) {
     if (outcome.status === 'applied') return { status: 'applied', fingerprint: candidateId.fp };
     return outcome;
   } finally {
-    if (fs.existsSync(candidateWorkPath)) {
+    if (fs.existsSync(candidateWorkPath) && getFileIdentity(candidateWorkPath)?.sha256 === candidateId.sha256) {
       try { fs.rmSync(candidateWorkPath, { force: true }); } catch (_) {}
     }
   }
@@ -2126,6 +2289,9 @@ function applyStagedOnce(asarPath, options = {}) {
       }
       if (res.recovery?.originalFileLocation) {
         console.error(`ℹ️ 原始未修改包仍完整保留在: ${res.recovery.originalFileLocation}`);
+      }
+      if (res.recovery?.preservedUpstreamLocation) {
+        console.error(`ℹ️ 并发到达的官方新版包已保全于: ${res.recovery.preservedUpstreamLocation}`);
       }
     }
     return { exitCode: 1, result: res };
