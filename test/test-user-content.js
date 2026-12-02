@@ -845,12 +845,13 @@ test('builtin slash command descriptions follow verified SYSTEM provenance, prot
   assert.equal(rtlDesc.textContent, 'Before');
   assert.equal(rtlDesc.getAttribute('aria-label'), 'Before');
 
-  // 1. 输入搜索词：无法映射英文高亮词（如 task）时保留带高亮原文不清空高亮文本；可精确保留英文关键词（如 Boost）时重排译文
+  // 1. 输入搜索词：英文关键词无法在译文中直接对应（如 task）时，在首节点渲染完整中文并置空后续碎片，不退回英文；可精确保留英文关键词（如 Boost）时重排译文
   planDesc.innerHTML = '<span>Plan carefully before executing a </span><span class="hl">task</span><span>.</span>';
   boostDesc.innerHTML = '<span>Invoke the </span><span class="hl">Boost</span><span> multi-agent orchestrator for complex tasks.</span>';
   await settle(window);
-  assert.equal(planDesc.textContent, planSrc);
-  assert.equal(planDesc.querySelector('span.hl').textContent, 'task');
+  assert.equal(planDesc.textContent, '在执行任务前仔细制定计划。');
+  assert.equal(planDesc.firstElementChild.textContent, '在执行任务前仔细制定计划。');
+  assert.equal(planDesc.querySelector('span.hl').textContent, '');
   assert.equal(boostDesc.textContent, '调用 Boost 多智能体编排器处理复杂任务。');
   assert.equal(boostDesc.querySelector('span.hl').textContent, 'Boost');
 
@@ -2489,6 +2490,9 @@ test('Plus hover-card-description preserves highlight spans across dynamic searc
   const hoverDesc = document.querySelector('[data-testid="hover-card-description"]');
   assert.equal(hoverDesc.textContent, '调用 Boost 多智能体编排器处理复杂任务。');
   assert.equal(hoverDesc.querySelector('span.hl').textContent, 'Boost');
+  hoverDesc.innerHTML = '<span>Invoke the Boost multi-agent orchestrator for complex </span><span class="hl">task</span><span>s.</span>';
+  await settle(window);
+  assert.equal(hoverDesc.textContent, '调用 Boost 多智能体编排器处理复杂任务。');
   hoverDesc.innerHTML = '<span>Custom author </span><span class="hl">note</span><span> stays original.</span>';
   await settle(window);
   assert.equal(hoverDesc.textContent, 'Custom author note stays original.');
@@ -2641,5 +2645,137 @@ test('2.37 chat plugin suggestion cards, sign-in fallback and dragged mention pi
   document.getElementById('resolving').textContent = 'Settings';
   await settle(window);
   assert.equal(document.getElementById('resolving').textContent, 'Settings');
+});
+
+test('builtin slash menu translates across contextIsolation string serialization, multi-highlights, anchorEnd dir=rtl wrappers and /btw recipes', async t => {
+  const goalSrc = 'Run until the specified goal is completely finished.';
+  const boostSrc = 'Invoke the Boost multi-agent orchestrator for complex tasks.';
+  const btwSrc = 'Ask a quick question without interrupting the main conversation.';
+
+  const attachOptionFiber = (descEl, itemObj) => {
+    const rootState = { current: null };
+    const root = { tag: 3, stateNode: rootState };
+    rootState.current = root;
+    const rowFiber = { memoizedProps: { item: itemObj }, return: root };
+    descEl.__reactFiber$fixture = { stateNode: descEl, return: rowFiber };
+  };
+  const makeSystemSlash = (name, text) => ({
+    item: { scopeItem: { case: 'slashCommand', value: { info: { name, type: 1 } } } },
+    getRenderInfo: () => ({ description: { text } })
+  });
+  const makeBuiltinBtwRecipe = (text) => ({
+    item: { scopeItem: { case: 'recipe', value: { recipeId: 'btw', title: 'btw' } } },
+    getRenderInfo: () => ({ description: { text } })
+  });
+  const makeUserRecipe = (id, text) => ({
+    item: { scopeItem: { case: 'recipe', value: { recipeId: id, title: id } } },
+    getRenderInfo: () => ({ description: { text } })
+  });
+
+  const { document } = await fixture(t, `
+    <div role="listbox" data-mention-menu="">
+      <div role="option" id="opt-goal">
+        <span data-testid="menu-option-label">goal</span>
+        <span data-testid="menu-option-description" dir="rtl"><span dir="ltr"><span>Run until the specified goal is </span><span data-testid="fuzzy-match-highlight">com</span><span>pletely finished.</span></span></span>
+      </div>
+      <div role="option" id="opt-boost-multi">
+        <span data-testid="menu-option-label">boost</span>
+        <span data-testid="menu-option-description" dir="auto"><span><span>Invoke the Boost multi-agent or</span><span data-testid="fuzzy-match-highlight">ch</span><span>estrator for </span><span data-testid="fuzzy-match-highlight">com</span><span>plex tasks.</span></span></span>
+      </div>
+      <div role="option" id="opt-btw">
+        <span data-testid="menu-option-label">btw</span>
+        <span data-testid="menu-option-description" dir="auto">${btwSrc}</span>
+      </div>
+      <div role="option" id="opt-custom-recipe">
+        <span data-testid="menu-option-label">btw</span>
+        <span data-testid="menu-option-description" dir="auto">${btwSrc}</span>
+      </div>
+    </div>`, {
+    builtinSlash: true,
+    beforeStart(doc) {
+      // 模拟 Electron contextIsolation: true：任何跨越隔离世界的非字符串/非基础类型 detail 对象都会退化为 null
+      const NativeCustomEvent = doc.defaultView.CustomEvent;
+      doc.defaultView.CustomEvent = function IsolatedCustomEvent(type, init) {
+        if (init && typeof init.detail === 'object' && init.detail !== null) {
+          init = { ...init, detail: null };
+        }
+        return new NativeCustomEvent(type, init);
+      };
+      attachOptionFiber(doc.querySelector('#opt-goal [data-testid="menu-option-description"]'), makeSystemSlash('goal', goalSrc));
+      attachOptionFiber(doc.querySelector('#opt-boost-multi [data-testid="menu-option-description"]'), makeSystemSlash('boost', boostSrc));
+      attachOptionFiber(doc.querySelector('#opt-btw [data-testid="menu-option-description"]'), makeBuiltinBtwRecipe(btwSrc));
+      attachOptionFiber(doc.querySelector('#opt-custom-recipe [data-testid="menu-option-description"]'), makeUserRecipe('custom-btw', btwSrc));
+    }
+  });
+
+  assert.equal(document.querySelector('#opt-goal [data-testid="menu-option-description"]').textContent, '持续运行直到指定目标完全达成。');
+  assert.equal(document.querySelector('#opt-boost-multi [data-testid="menu-option-description"]').textContent, '调用 Boost 多智能体编排器处理复杂任务。');
+  assert.equal(document.querySelector('#opt-btw [data-testid="menu-option-description"]').textContent, '提问支线问题，不中断当前主会话。');
+  assert.equal(document.querySelector('#opt-custom-recipe [data-testid="menu-option-description"]').textContent, btwSrc);
+});
+
+test('2.37 approval choices, waiting status, step counts, repo grouping, quota fragments and suggestion card aria-labels localize cleanly', async t => {
+  const { window, document } = await fixture(t, `
+    <div data-testid="agent-response"><div>
+      <button id="plan" data-testid="step-plan-chip" aria-expanded="false" aria-label="8/10 steps · 1 failed · 1 skipped. Show plan"><span>8/10 steps · 1 failed · 1 skipped</span></button>
+      <div id="waiting" class="mt-0.5 px-2 h-8 text-muted-foreground select-none flex items-center">Waiting for user input<span data-screenshot-volatile>..</span></div>
+      <div class="prose"><button data-testid="step-plan-chip">10/10 steps</button><code>Waiting for user input</code></div>
+    </div></div>
+    <div class="no-focus-agent-input">
+      <span data-testid="permission-title">Allow Publish release?</span>
+      <p id="reason" class="px-1 pb-0.5 text-sm text-secondary-foreground leading-relaxed">Open</p>
+      <pre>git commit --message 'Open'</pre>
+      <div data-testid="permission-trigger-command" title="Open">Command: <span class="font-mono">Open</span></div>
+      <div id="conversation" data-testid="ask-question-option-text">Yes, and always allow '<strong>Open</strong>' in this conversation</div>
+      <div id="global" data-testid="ask-question-option-text">Yes, and always allow '<strong>git commit --message 'Open'</strong>'</div>
+      <div><span id="deny">No</span><textarea data-testid="ask-question-writein" placeholder="(tell the agent what to do instead)">Open</textarea></div>
+    </div>
+    <div class="settings-modal-container">
+      <section data-testid="plugin-permissions-allowed">
+        <div>Allowed by you</div><div>Nothing is always allowed. You'll be asked before this plugin makes changes.</div>
+      </section>
+      <section data-testid="plugin-permissions-included">
+        <div>Included with plugin</div><div>These come with the plugin and can't be revoked.</div>
+      </section>
+    </div>
+    <div role="menu"><div role="menuitem"><span data-testid="group-by-submenu-trigger">Group By</span><span class="ml-auto pl-2 truncate text-muted-foreground">Repo</span></div>
+      <div role="menuitemradio" data-value="repo" aria-checked="true"><span data-testid="group-by-option-repo">Repo</span></div>
+      <div data-testid="customize-group-by"><span>Group By</span><span>Repo</span></div>
+      <div data-testid="customize-group-by-option-repo" data-value="repo">Repo</div>
+    </div>
+    <div data-testid="project-header" data-project-label>Repo</div>
+    <div data-testid="model-quota-panel"><span id="quota-split"></span></div>
+    <div data-testid="agent-message"><div class="prose"><div data-testid="plugin-suggestion-card">
+      <div data-testid="customization-card" data-card-name="Settings">
+        <div class="font-medium text-foreground truncate"><button id="card-open" aria-label="Open Settings">Settings</button></div>
+        <button id="card-add" aria-label="Add Settings">Add</button>
+      </div>
+    </div></div></div>`);
+  const quotaSplit = document.getElementById('quota-split');
+  quotaSplit.append(document.createTextNode('20'), document.createTextNode('% left'));
+  await settle(window);
+
+  const plan = document.getElementById('plan');
+  assert.equal(plan.textContent, '8/10 步 · 1 步失败 · 1 步已跳过');
+  assert.equal(plan.getAttribute('aria-label'), '8/10 步 · 1 步失败 · 1 步已跳过。展开计划');
+  assert.equal(document.getElementById('waiting').textContent, '正在等待用户输入..');
+  assert.equal(document.querySelector('.prose button').textContent, '10/10 steps');
+  assert.equal(document.getElementById('conversation').textContent, '是，始终允许「Open」（仅此会话）');
+  assert.equal(document.getElementById('global').textContent, "是，始终允许「git commit --message 'Open'」（全局）");
+  assert.equal(document.getElementById('reason').textContent, 'Open');
+  assert.equal(document.querySelector('[data-testid="permission-trigger-command"]').title, 'Open');
+  assert.equal(document.querySelector('[data-testid="permission-trigger-command"] > span').textContent, 'Open');
+  assert.equal(document.getElementById('deny').textContent, '否');
+  assert.equal(document.querySelector('textarea').placeholder, '（告诉智能体改做什么）');
+  assert.equal(document.querySelector('[data-testid="plugin-permissions-allowed"]').firstElementChild.textContent, '你已允许');
+  assert.equal(document.querySelector('[data-testid="plugin-permissions-included"]').firstElementChild.textContent, '插件自带');
+  assert.equal(document.querySelector('[data-testid="group-by-option-repo"]').textContent, '仓库');
+  assert.equal(document.querySelector('[data-testid="customize-group-by-option-repo"]').textContent, '仓库');
+  assert.equal(document.querySelector('[data-testid="project-header"]').textContent, 'Repo');
+  assert.equal(quotaSplit.textContent, '剩余 20%');
+  assert.equal(document.getElementById('card-open').textContent, 'Settings');
+  assert.equal(document.getElementById('card-open').getAttribute('aria-label'), '打开 Settings');
+  assert.equal(document.getElementById('card-add').textContent, '添加');
+  assert.equal(document.getElementById('card-add').getAttribute('aria-label'), '添加 Settings');
 });
 

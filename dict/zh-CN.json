@@ -3296,6 +3296,10 @@
     "Failed to start screen recording": "启动屏幕录制失败",
     "Permissions cannot be changed while the agent is running": "智能体运行期间无法更改权限",
     "Remote Permissions": "远程权限",
+    "Allowed by you": "你已允许",
+    "Nothing is always allowed. You'll be asked before this plugin makes changes.": "当前没有设为始终允许的操作。此插件进行更改前会先征求你的同意。",
+    "Included with plugin": "插件自带",
+    "These come with the plugin and can't be revoked.": "这些权限由插件自带，无法撤销。",
     "This plugin is currently stopped. Events and stdout streams will appear here once started.": "此插件已停止。启动后，此处会显示事件和标准输出。",
     "Start Plugin": "启动插件",
     "Filter plugins": "筛选插件",
@@ -5167,7 +5171,10 @@
     "Upgrade for highest rate limits": "升级以获取最高速率配额",
     "Daily limit": "每日限额",
     "Daily Limit": "每日限额",
-    "Checking access...": "正在检查访问权限..."
+    "Checking access...": "正在检查访问权限...",
+    "Search settings": "搜索设置",
+    "Open linked conversation": "打开链接中的会话",
+    "Open conversation": "打开会话"
   },
   "patterns": [
     {

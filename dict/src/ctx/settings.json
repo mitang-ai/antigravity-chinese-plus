@@ -1240,5 +1240,8 @@
   "Upgrade for highest rate limits": "升级以获取最高速率配额",
   "Daily limit": "每日限额",
   "Daily Limit": "每日限额",
-  "Checking access...": "正在检查访问权限..."
+  "Checking access...": "正在检查访问权限...",
+  "Search settings": "搜索设置",
+  "Open linked conversation": "打开链接中的会话",
+  "Open conversation": "打开会话"
 }

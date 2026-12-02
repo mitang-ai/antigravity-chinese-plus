@@ -441,5 +441,9 @@
   "2. Screen Recording": "2. 屏幕录制",
   "Failed to start screen recording": "启动屏幕录制失败",
   "Permissions cannot be changed while the agent is running": "智能体运行期间无法更改权限",
-  "Remote Permissions": "远程权限"
+  "Remote Permissions": "远程权限",
+  "Allowed by you": "你已允许",
+  "Nothing is always allowed. You'll be asked before this plugin makes changes.": "当前没有设为始终允许的操作。此插件进行更改前会先征求你的同意。",
+  "Included with plugin": "插件自带",
+  "These come with the plugin and can't be revoked.": "这些权限由插件自带，无法撤销。"
 }

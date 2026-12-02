@@ -38,9 +38,36 @@
     "Sign-in is currently unavailable.",
     "Try again",
     "Checking access...",
-    "Resolving link…"
+    "Resolving link…",
+    "Search settings",
+    "Allowed by you",
+    "Nothing is always allowed. You'll be asked before this plugin makes changes.",
+    "Included with plugin",
+    "These come with the plugin and can't be revoked.",
+    "Open conversation",
+    "Open linked conversation"
   ],
   "preserve": [
+    {
+      "text": "Repo",
+      "kind": "composed",
+      "reason": "Translate the sidebar grouping choice and selected summary, preserving a repository or workspace named Repo."
+    },
+    {
+      "text": "step-plan-chip",
+      "kind": "technical",
+      "reason": "Scope counts and the accessibility label to the plan control."
+    },
+    {
+      "text": "ask-question-option-text",
+      "kind": "technical",
+      "reason": "Scope approval templates to the permission question and keep the full command intact."
+    },
+    {
+      "text": "(tell the agent what to do instead)",
+      "kind": "composed",
+      "reason": "Translate the fixed refusal placeholder only in the permission form."
+    },
     {
       "text": "model-selector-plan-locked-item",
       "kind": "technical",
