@@ -38,5 +38,9 @@
   "btw": {
     "source": "Ask a quick question without interrupting the main conversation.",
     "translation": "提问支线问题，不中断当前主会话。"
+  },
+  "feedback": {
+    "source": "Send feedback or report a problem.",
+    "translation": "发送反馈或报告问题。"
   }
 }

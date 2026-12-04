@@ -89,6 +89,11 @@ test('reviewed component inventory catches omitted descriptions and changed upst
   const missingSuggestion = { ...dictionary, exact: { ...dictionary.exact } };
   delete missingSuggestion.exact['Sign-in is currently unavailable.'];
   assert.ok(checkInventory(missingSuggestion, v237Inventory).errors.some(e => e.includes('Sign-in is currently unavailable.')));
+  const incoming = require('./fixtures/app-2.38.0-ui.json');
+  const correct = checkInventory(dictionary, incoming);
+  assert.equal(correct.ok, true, correct.errors.join('\n'));
+  const wrongTranslation = { ...dictionary, exact: { ...dictionary.exact, 'Plugin permissions': '终端最近命令' } };
+  assert.deepEqual(checkInventory(wrongTranslation, incoming).errors, ['Unexpected UI translation: Plugin permissions']);
 });
 
 function extension(dir, version = '1.9.0', suffix = '') {

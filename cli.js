@@ -18,6 +18,7 @@ const { getUnpackArgs, verifyUnpackedOutput, extractFileFromAsar } = require('./
 const { patchSwarmFrames } = require('./core/swarm-frame-patch');
 const { installOfficialPluginDescriptionSourceCheck } = require('./core/official-plugin-description-source');
 const { installBuiltinSlashDescriptionSourceCheck } = require('./core/builtin-slash-command-source');
+const { installModelQuotaSourceCheck } = require('./core/model-quota-source');
 const guardianCore = require('./core/guardian-core');
 
 const PROJECT_ROOT = __dirname;
@@ -383,6 +384,7 @@ function getBundleScript() {
     : '{}';
   const checkPluginSource = `(${installOfficialPluginDescriptionSourceCheck})(${pluginDescriptions.trim()});`;
   const checkSlashSource = `(${installBuiltinSlashDescriptionSourceCheck})(${slashDescriptions.trim()});`;
+  const checkQuotaSource = `(${installModelQuotaSourceCheck})();`;
 
   return `
 // --- Antigravity Chinese Localization Injection Start ---
@@ -395,6 +397,7 @@ function getBundleScript() {
     var __agyLiveCode = null;
     var __agyExtCheckPlugin = null;
     var __agyExtCheckSlash = null;
+    var __agyExtCheckQuota = null;
 
     // 持久化外置热加载层：优先读取用户目录 ~/.gemini/antigravity-chinese-plus/runtime/ 下的新版词库与运行时，
     // 即使客户端升级或仅需词库热修补也能优先命中外置新版，失败时无缝回退至内嵌离线版本。
@@ -432,6 +435,13 @@ function getBundleScript() {
             }
           }
         }
+        var __extQuotaSrcFile = __path.join(__rtDir, 'core', 'model-quota-source.js');
+        if (__fs.existsSync(__extQuotaSrcFile)) {
+          var __extQuotaSrcMod = require(__extQuotaSrcFile);
+          if (__extQuotaSrcMod && typeof __extQuotaSrcMod.installModelQuotaSourceCheck === 'function') {
+            __agyExtCheckQuota = '(' + __extQuotaSrcMod.installModelQuotaSourceCheck + ')();';
+          }
+        }
         var __extRuntimeFile = __path.join(__rtDir, 'core', 'i18n-runtime.js');
         if (__fs.existsSync(__extRuntimeFile)) {
           __agyRuntimeCode = __fs.readFileSync(__extRuntimeFile, 'utf8');
@@ -460,7 +470,8 @@ function getBundleScript() {
     if (window.top === window) {
       var __finalCheckPlugin = __agyExtCheckPlugin || ${JSON.stringify(checkPluginSource)};
       var __finalCheckSlash = __agyExtCheckSlash || ${JSON.stringify(checkSlashSource)};
-      require('electron').webFrame.executeJavaScript(__finalCheckPlugin + '\\n' + __finalCheckSlash).catch(() => {});
+      var __finalCheckQuota = __agyExtCheckQuota || ${JSON.stringify(checkQuotaSource)};
+      require('electron').webFrame.executeJavaScript(__finalCheckPlugin + '\\n' + __finalCheckSlash + '\\n' + __finalCheckQuota).catch(() => {});
     }
   } catch(e) {
     console.error('[AGY-i18n] Runtime Injection Error:', e);

@@ -445,5 +445,19 @@
   "Allowed by you": "你已允许",
   "Nothing is always allowed. You'll be asked before this plugin makes changes.": "当前没有设为始终允许的操作。此插件进行更改前会先征求你的同意。",
   "Included with plugin": "插件自带",
-  "These come with the plugin and can't be revoked.": "这些权限由插件自带，无法撤销。"
+  "These come with the plugin and can't be revoked.": "这些权限由插件自带，无法撤销。",
+  "Approved Sites": "已批准的网站",
+  "Configure the websites the agent can visit or read.": "配置智能体可访问或读取的网站。",
+  "One list for all websites the agent can visit or read. Accessible from both General → Permissions and Browser.": "用于统一管理智能体可访问或读取的所有网站列表。可从“通用 → 权限”和“浏览器”两处进入。",
+  "Site Access": "网站访问权限",
+  "Websites allowed, asked, or blocked for the agent. Clicking \"Always allow\" on a prompt adds the site here.": "设置允许、询问或阻止智能体访问的网站。在提示框中点击“始终允许”后，会将对应网站添加到此处。",
+  "e.g., example.com": "例如：example.com",
+  "Add site": "添加网站",
+  "Browser File Downloads": "浏览器文件下载",
+  "Allow or block sites from saving files to your computer through the built-in browser.": "允许或阻止网站通过内置浏览器将文件保存到您的计算机。",
+  "Wildcard (*) sites are not supported. Enter a specific site like example.com.": "不支持通配符 (*) 网站。请输入类似 example.com 的具体网站域名。",
+  "Back to General": "返回通用",
+  "Back to Browser": "返回浏览器",
+  "Settings → General → Permissions": "设置 → 通用 → 权限",
+  "Settings → Browser → Browser Subagent": "设置 → 浏览器 → 浏览器子智能体"
 }

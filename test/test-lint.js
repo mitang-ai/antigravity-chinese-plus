@@ -14,6 +14,8 @@ const filesToCheck = [
   'core/i18n-runtime.js',
   'core/guardian-core.js',
   'core/builtin-slash-command-source.js',
+  'core/model-quota-source.js',
+  'core/official-plugin-description-source.js',
   'core/live-translate-main.js',
   'core/live-translator.js',
   'test/verify.js',

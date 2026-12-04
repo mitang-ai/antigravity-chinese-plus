@@ -253,10 +253,15 @@
     'model-selector-orchestrator-model': 1,
     'webview-device-chooser-option': 1,
     'webview-download-filename': 1,
+    'permission-title': 1,
+    'permission-app-header': 1,
+    'credential-host-chips': 1,
     'url-security-host': 1,
     'url-security-origin': 1,
     'plugin-detail-footer-author': 1,
     'plugin-detail-footer-version': 1,
+    'plugin-permission-name': 1,
+    'plugin-permission-default-row': 1,
     'plugin-hook-list': 1,
     'plugin-suggested-prompt-row': 1
   };
@@ -299,7 +304,6 @@
           testId === 'model-selector-effort-option' ||
           testId === 'model-selector-effort-group' ||
           testId === 'orchestrator-picker-row' ||
-          testId === 'model-selector-plan-name' ||
           testId === 'model-selector-list') {
         return true;
       }
@@ -383,6 +387,57 @@
       isProjectDeletionDetails(wrapper.parentElement);
   }
 
+  function isSearchResultContent(el) {
+    // FastPick 共用同一渲染器展示文件 URI、绝对路径、会话 ID 与命令，仅保护数据字段
+    if (el.tagName !== 'SPAN' && el.tagName !== 'BDI') return false;
+    if (!el.matches('span.font-normal.truncate > span.min-w-0.truncate, span.min-w-0.truncate > bdi, span.font-normal.text-muted-foreground.shrink.min-w-0.truncate')) return false;
+    var row = el.closest('[data-testid^="fastpick-item-"][data-item-id]');
+    if (!row?.closest('[data-testid="fast-pick-viewport"]')) return false;
+    var id = row.getAttribute('data-item-id');
+    var file = /^(?:file:|vscode-remote:|[a-z]:[/\\]|\/|\\\\)/i.test(id);
+    if (file) return true;
+    var conversation = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}(?:::.*)?$/i.test(id);
+    return conversation && !el.classList.contains('shrink');
+  }
+
+  function isNewTabResultContent(testId) {
+    var prefix = 'new-tab-result-';
+    return testId?.startsWith(prefix) &&
+      !testId.startsWith(prefix + 'action__') && !testId.startsWith(prefix + 'web__');
+  }
+
+  var newTabItemRows = '[data-testid="side-panel-new-tab-view"] :is([data-testid="artifact-row"], ' +
+    '[data-testid="subagent-node"], [data-testid="background-task-row"])';
+
+  function isEnvironmentSettingsContent(el, testId) {
+    if (testId?.startsWith('credential-scope-option-')) return testId !== 'credential-scope-option-__global__';
+    if (el.matches('span.font-medium.text-foreground, span.text-sm.whitespace-pre-wrap, [data-testid="credential-plugin-pill"]') &&
+        el.closest('[data-testid^="credential-row-"]')) return true;
+    if (el.tagName === 'STRONG' && el.closest('[data-testid="delete-credential-modal"]')) return true;
+    if (el.matches('h2 > div.flex.items-center.gap-2.h-7 > span.truncate.inline-block.text-xl.font-medium')) {
+      return !!el.nextElementSibling?.matches('button[aria-label]') && !!el.closest('.settings-modal-container');
+    }
+    return false;
+  }
+
+  function isMentionResultContent(el, testId) {
+    if (!testId || !/^(?:menu-option-(?:label|description)|hover-card-(?:title|subtitle|description|link))$/.test(testId)) return false;
+    var menu = el.closest('[data-mention-menu]');
+    if (!menu) return false;
+    // Plus 保留 hover-card-description 经局部高亮拆分匹配处理，标题/副标题/链接严格保护
+    if (testId === 'hover-card-description') return false;
+    if (testId.indexOf('hover-card-') === 0) return true;
+    if (menu.getAttribute('role') !== 'listbox') return false;
+    var row = el.parentElement;
+    var category = row?.getAttribute('data-testid') === 'menu-category-row';
+    var icon = row?.firstElementChild?.querySelector('.google-symbols')?.textContent.trim();
+    if (testId === 'menu-option-label') {
+      // MCP 总标题包含固定描述，仅保护无固定描述的子分类行及普通条目名称
+      return !category || (icon === 'gavel' && !row.querySelector(':scope > [data-testid="menu-option-description"]'));
+    }
+    return isPureRtlDescription(el) || (!category && icon === 'terminal');
+  }
+
   function isIntrinsicProtectedBoundary(el, testId) {
     if (IGNORED_TAGS[el.tagName]) return true;
     if (el.isContentEditable || el.getAttribute('contenteditable') === '' ||
@@ -391,6 +446,19 @@
     if (el.tagName === 'STRONG' && isPermissionChoiceText(el.parentElement)) return true;
     if (el.matches('[data-testid="permission-trigger-command"] > span.font-mono') ||
         (el.matches('p.px-1[class~="pb-0.5"].text-secondary-foreground.leading-relaxed') && isPermissionQuestion(el))) return true;
+
+    if (isMentionResultContent(el, testId) || isSearchResultContent(el) || isNewTabResultContent(testId) ||
+        isEnvironmentSettingsContent(el, testId)) return true;
+    if (el.classList.contains('agy-hover-label') && el.matches(newTabItemRows + ' > span.agy-hover-label')) return true;
+    if (el.matches('span.truncate') &&
+        el.closest('[data-site][data-testid="browser-site-data-site"], [data-site][data-testid="browser-site-data-chrome-site"]')) return true;
+    if (el.classList.contains('truncate') &&
+        el.matches('span.text-foreground, p.text-muted-foreground') &&
+        el.closest('[data-testid="cloud-trigger-row"]')) return true;
+    if (el.matches('div.justify-between.min-w-0 > div.min-w-0 > span.truncate')) {
+      var disconnect = el.parentElement.nextElementSibling?.querySelector(':scope.flex-shrink-0 > button:last-child');
+      if (disconnect && readOriginalAriaLabel(disconnect) === 'Disconnect ' + readOriginalText(el.firstChild)) return true;
+    }
 
     if ((CONTENT_TEST_IDS[testId] === 1 && !isCustomizationBreadcrumb(el)) || el.hasAttribute('data-ag-localization-skip') ||
         el.hasAttribute('data-markdown-root')) return true;
@@ -429,7 +497,6 @@
 
   function isProtectedBoundary(el) {
     var testId = el.getAttribute('data-testid');
-    if (testId === 'menu-option-label' && el.closest('[data-mention-menu]')) return true;
     if (testId === 'menu-option-description' &&
         (isPureRtlDescription(el) || (builtinSlashDescriptions && el.closest('[data-mention-menu]')))) return true;
     return isIntrinsicProtectedBoundary(el, testId);
@@ -605,23 +672,44 @@
   var SITE_DATA_MESSAGES = [
     ['Clearing cookies and site data for ', ' may sign you out of this site.', '清除 ', ' 的 Cookie 和网站数据后，你可能需要重新登录该网站。'],
     ['Site data cleared for ', '.', '已清除 ', ' 的网站数据。'],
-    ['Could not clear site data for ', '.', '无法清除 ', ' 的网站数据。']
+    ['Could not clear site data for ', '.', '无法清除 ', ' 的网站数据。'],
+    ["Couldn't delete cookies for ", '. Try again.', '无法删除 ', ' 的 Cookie，请重试。'],
+    ['No sites match “', '”.', '没有网站与“', '”匹配。']
   ];
 
   function isSiteDataMessage(el) {
+    if (el?.matches('[data-testid="browser-site-data-delete-error"], [data-testid="browser-site-data-no-match"]')) return true;
     return el?.matches('span.leading-relaxed, span.text-error, [data-testid="url-security-site-data-cleared"]') &&
       !!el.closest('[data-testid="url-security-popover"]');
   }
 
   function translateSiteDataMessage(text, el) {
-    if (!/^(Clearing cookies and site data|Site data cleared|Could not clear site data) for /.test(text) ||
+    if (!/^(?:(?:Clearing cookies and site data|Site data cleared|Could not clear site data|Couldn't delete cookies) for |No sites match “)/.test(text) ||
         !isSiteDataMessage(el)) return null;
     for (var i = 0; i < SITE_DATA_MESSAGES.length; i++) {
       var [prefix, suffix, localizedPrefix, localizedSuffix] = SITE_DATA_MESSAGES[i];
       if (text.startsWith(prefix) && text.endsWith(suffix)) {
         var host = text.slice(prefix.length, -suffix.length);
-        if (/^\S+$/.test(host)) return localizedPrefix + host + localizedSuffix;
+        if (prefix === 'No sites match “' || /^\S+$/.test(host)) return localizedPrefix + host + localizedSuffix;
       }
+    }
+    return null;
+  }
+
+  function translateBrowserAndContextAccessibility(text, el) {
+    var testId = el.getAttribute('data-testid');
+    if (testId === 'context-usage-indicator') {
+      var usage = text.match(/^Context window (about )?(\d+)% full(, compacted since the last response)?$/);
+      if (usage) return '上下文窗口已使用' + (usage[1] ? '约 ' : ' ') + usage[2] + '%' +
+        (usage[3] ? '，上次回复后已压缩' : '');
+    }
+    if (/^\d+% of the context window used$/.test(text) &&
+        el.closest('[data-testid="context-usage-panel"]')) return '上下文窗口已使用 ' + text.split('%')[0] + '%';
+    if (/^(?:Delete|Import|Update) cookies for /.test(text)) {
+      var site = el.closest('[data-site][data-testid="browser-site-data-site"], [data-site][data-testid="browser-site-data-chrome-site"]')?.getAttribute('data-site');
+      if (site && testId === 'browser-site-data-delete' && text === 'Delete cookies for ' + site) return '删除 ' + site + ' 的 Cookie';
+      if (site && text === 'Import cookies for ' + site) return '导入 ' + site + ' 的 Cookie';
+      if (site && text === 'Update cookies for ' + site) return '更新 ' + site + ' 的 Cookie';
     }
     return null;
   }
@@ -663,6 +751,14 @@
   };
   var adminDisabledSuffix = ' (disabled by admin)';
   var permissionOptionSelector = '[data-select-popup] [role="option"].agy-overlay-item';
+  var cloudPermissionsDescription = 'Controls permissions for cloud conversations.';
+
+  function isCloudPermissionLabel(el) {
+    if (!el?.id?.startsWith('dropdown-label-')) return false;
+    var description = doc.getElementById(el.id.replace('dropdown-label-', 'dropdown-description-'));
+    return readOriginalText(description?.firstChild) === cloudPermissionsDescription &&
+      el.closest('.settings-modal-container');
+  }
 
   function isPermissionSettingsSelect(control, valueId) {
     var ids = (control.getAttribute('aria-labelledby') || '').split(' ');
@@ -677,6 +773,9 @@
     if (label === 'Permission preset' || label === exactDict['Permission preset'] ||
         label === 'This computer' || label === exactDict['This computer']) expected = 'Controls the actions the agent can take.';
     else if (label === 'Remote' || label === exactDict.Remote) expected = 'Controls permissions for remote conversations.';
+    else if ((label === 'Cloud' || label === '云端') && isCloudPermissionLabel(doc.getElementById(ids[0]))) {
+      expected = cloudPermissionsDescription;
+    }
     return !!expected && (description.startsWith(expected) || (!!exactDict[expected] && description.startsWith(exactDict[expected])));
   }
 
@@ -772,53 +871,94 @@
     }
   }
 
-  var KNOWN_QUOTA_WINDOW_LABELS = {
-    'Daily limit': '每日限额',
-    'Daily Limit': '每日限额',
-    'Weekly limit': '每周限额',
-    'Weekly Limit': '每周限额'
+  var voiceFeedbackChoices = {
+    'Misheard me': '没听清我的话',
+    'Made things up': '编造内容',
+    'Too wordy': '回答太啰嗦',
+    'Too slow': '回复太慢',
+    "Didn't do it": '没完成任务',
+    'Call dropped': '通话中断',
+    'Cut me off': '打断我说话',
+    'Got it done': '完成了任务',
+    'Clear answers': '回答清晰',
+    'Understood me': '理解了我的意思',
+    'Accurate': '回答准确',
+    'Natural voice': '声音自然',
+    'Fast replies': '回复迅速'
   };
-  var QUOTA_UNIT_LABELS = { s: ' 秒', m: ' 分钟', h: ' 小时', d: ' 天' };
-  var QUOTA_PANEL_STATIC_UI = {
-    'Usage': 1,
-    'Refreshing...': 1,
-    'No models available': 1,
-    'No quota information available.': 1,
-    'View plans': 1
+  var computerPreviewStatuses = {
+    minimized: ['Minimized', '已最小化'],
+    redacted: ['Hidden by policy', '已按策略隐藏'],
+    starting: ['Starting preview…', '正在启动预览…'],
+    ended: ['Stream ended', '预览已结束'],
+    waiting: ['Waiting for video…', '正在等待画面…']
   };
 
-  function isModelQuotaBodyElement(el) {
-    return !!(el?.closest?.('[data-testid="model-quota-panel"]') &&
-      !el.closest('[data-testid="model-quota-plan-footer"]'));
+  function translateAutomationCredentialExpiry(text) {
+    if (!text.startsWith('Credentials expire in ')) return null;
+    var expiry = text.match(/^Credentials expire in (\d+[dhms](?: \d+[hms]){0,2})\. Refresh credentials to keep this automation running$/);
+    if (!expiry) return null;
+    var units = { d: '天', h: '小时', m: '分钟', s: '秒' };
+    var duration = expiry[1].replace(/(\d+)([dhms])/g, function (_, value, unit) {
+      return value + ' ' + units[unit];
+    });
+    return '凭据将在 ' + duration + ' 后过期。请刷新凭据以继续运行此自动化任务。';
   }
 
-  function translateKnownQuotaLabel(label) {
-    if (Object.hasOwn(KNOWN_QUOTA_WINDOW_LABELS, label)) return KNOWN_QUOTA_WINDOW_LABELS[label];
-    var durationWindow = label.match(/^(\d+)([smhd]) limit$/i);
-    if (durationWindow) {
-      return durationWindow[1] + QUOTA_UNIT_LABELS[durationWindow[2].toLowerCase()] + '限额';
+  function translatePluginConnectionAccessibility(value, el) {
+    if (el.tagName !== 'BUTTON') return null;
+    var match = value.match(/^(Retry loading sign-in for|Reconnect|Disconnect|Connect) (.+)$/);
+    if (!match) return null;
+    var message = readOriginalText(el.previousElementSibling?.lastElementChild?.firstChild);
+    if (match[1] === 'Retry loading sign-in for' && message === 'Sign-in is currently unavailable.') {
+      return '重试为 ' + match[2] + ' 加载登录入口';
+    }
+    if (match[1] === 'Reconnect' && /^Your connection expired\. Enter your server (?:hostname|URL) to reconnect\.$/.test(message || '')) {
+      return '重新连接 ' + match[2];
+    }
+    if (match[1] === 'Connect' && /^Enter your server (?:hostname|URL) to connect an account\.$/.test(message || '')) {
+      return '连接 ' + match[2];
+    }
+    var actions = el.parentElement;
+    if ((match[1] === 'Reconnect' || match[1] === 'Disconnect') &&
+        actions?.matches('div.flex-shrink-0') && actions.parentElement?.matches('div.justify-between.min-w-0')) {
+      var account = readOriginalText(actions.previousElementSibling?.querySelector('span.truncate')?.firstChild);
+      if (account === match[2]) return (match[1] === 'Reconnect' ? '重新连接 ' : '断开连接 ') + account;
     }
     return null;
   }
 
-  function translateModelQuotaBodyText(text) {
-    if (Object.hasOwn(QUOTA_PANEL_STATIC_UI, text) || /^\d+% left$/i.test(text) ||
-        /^Resets in (<1m|\d+[dhm](?: \d+[hm])?)$/i.test(text)) {
-      return translateSingleUnit(text);
-    }
-    var quotaParts = text.match(/^(.+?),\s*resets in (<1m|\d+[dhm](?: \d+[hm])?)$/i);
-    if (quotaParts) {
-      var resetTarget = translateSingleUnit('Resets in ' + quotaParts[2]);
-      if (resetTarget) {
-        var quotaPrefix = translateKnownQuotaLabel(quotaParts[1]) || quotaParts[1];
-        return quotaPrefix + '，' + resetTarget;
-      }
-    }
-    return translateKnownQuotaLabel(text);
-  }
-
   function translateUiText(text, el) {
     var testId = el && el.getAttribute('data-testid');
+    if (text === 'Rate call' && el?.closest('[data-testid="voice-call-feedback"]')) return '评价通话';
+    if (testId?.startsWith('voice-call-feedback-chip-') && Object.hasOwn(voiceFeedbackChoices, text) &&
+        el.closest('[data-testid="voice-call-feedback-details"]')) {
+      return voiceFeedbackChoices[text];
+    }
+    if (testId === 'voice-chat-marker') {
+      if (text === 'Started voice chat ·') return '已开始语音通话';
+      if (text.startsWith('Started voice chat · ')) return '已开始语音通话 · ' + text.slice('Started voice chat · '.length);
+      var stoppedCall = text.match(/^Stopped voice chat · (?:(\d+)m )?(\d+)s$/);
+      if (stoppedCall) {
+        var callMinutes = stoppedCall[1] ? stoppedCall[1] + ' 分钟 ' : '';
+        return '已结束语音通话 · ' + callMinutes + stoppedCall[2] + ' 秒';
+      }
+    }
+    if (el?.hasAttribute('data-agy-badge')) {
+      var status = el.getAttribute('data-agy-badge');
+      if (Object.hasOwn(computerPreviewStatuses, status) && computerPreviewStatuses[status][0] === text) {
+        return computerPreviewStatuses[status][1];
+      }
+    }
+    var credentialExpiry = translateAutomationCredentialExpiry(text);
+    if (credentialExpiry) return credentialExpiry;
+    if (text === 'This Conversation' && el?.closest('[data-testid="permissions-project-options"]')) return '此会话';
+    if (text === 'Cloud' && isCloudPermissionLabel(el)) return '云端';
+    if (text === 'Key' && el?.matches('label[for="cred-raw-env"]')) return '变量名';
+    if (text === 'Value' && el?.matches('label[for="cred-raw-val"]')) return '变量值';
+    if (text === 'Are you sure you want to delete' && el?.closest('[data-testid="delete-credential-modal"]')) {
+      return '确定要删除';
+    }
     if (text === 'Repo' && (el?.closest('[data-testid="group-by-option-repo"], ' +
       '[data-testid="customize-group-by-option-repo"], [data-testid="customize-group-by"]') ||
       el?.previousElementSibling?.getAttribute('data-testid') === 'group-by-submenu-trigger')) return '仓库';
@@ -831,14 +971,42 @@
       if (permissionChoice) return permissionChoice;
     }
     if (text === 'No' && el && isPermissionWriteIn(el)) return '否';
+    if (testId === 'model-selector-plan-locked-header') {
+      return text === 'Not available on your plan' ? translateSingleUnit(text) : text;
+    }
+    if (testId === 'model-selector-plan-name' ||
+        el?.matches('[data-testid="model-quota-plan-footer"] > span:first-child > span:first-child')) {
+      return text === 'Starter Quota' ? '入门额度' : text;
+    }
+    if (el?.classList.contains('sr-only') && el.closest('[data-testid="model-selector-plan-locked-item"], ' +
+      '[data-testid="model-selector-upgrade-for-access"], [data-testid="model-selector-plan-footer"], [data-testid="model-quota-plan-footer"]')) {
+      if (text === ', not available, opens in your browser') return '，当前方案不可用，将在浏览器中打开';
+      if (text === '(opens in your browser)') return '（将在浏览器中打开）';
+    }
+    if (/^\d+% left$/.test(text) && el?.closest('[data-testid="model-quota-panel"]')) {
+      return '剩余 ' + text.slice(0, -5);
+    }
+    var quotaBodyText = translateModelQuotaBodyText(text, el);
+    if (quotaBodyText !== null) return quotaBodyText;
+    if (/^\d+ cookies?$/.test(text) && el?.closest('[data-testid="browser-site-data-site"][data-site]')) {
+      return text.split(' ')[0] + ' 个 Cookie';
+    }
+    if ((text === '% used' || text === 'Free' || text === 'Context Window') && el?.closest('[data-testid="context-usage-panel"]')) {
+      if (text === '% used') return '% 已使用';
+      return text === 'Free' ? '可用' : '上下文窗口';
+    }
     var floatingStatus = el?.closest('[data-testid="aux-pane-floating-composer-status"]');
     if (floatingStatus) return translateFloatingComposerStatus(text, floatingStatus.getAttribute('data-status-kind'));
-    if (isModelQuotaBodyElement(el)) return translateModelQuotaBodyText(text);
     if (/^(?:\d+ ?)?(?:Comments?|Attached)$/.test(text) &&
         el?.closest('[data-testid="aux-pane-floating-composer-comment-badge"], [data-testid="aux-pane-floating-composer-attachment-badge"]')) {
       if (text === 'Comment' || text === 'Comments') return '条评论';
       if (text === 'Attached') return '个附件';
       return text;
+    }
+    if (text.startsWith('Connect an account for ') && el?.closest('[data-testid="remote-automation-oauth-consent-callout"], ' +
+      '[data-testid="new-sidecar-oauth-consent-prompt"]')) {
+      var consent = text.match(/^Connect an account for (.+) so the agent can run automations( while you're offline)?\.$/);
+      if (consent) return '请为 ' + consent[1] + ' 连接账号，以便智能体' + (consent[2] ? '在你离线时' : '') + '运行自动化任务。';
     }
     if (text === 'New Side Question' && isSideQuestionDraftTitle(el)) return '新建旁路提问';
     if (text === 'Ask anything' && el?.tagName === 'SPAN' && el.classList.contains('opacity-60') &&
@@ -1051,15 +1219,9 @@
       texts.push(text);
     }
     var entry = Object.hasOwn(officialPluginDescriptions, source) && officialPluginDescriptions[source];
-    if (!entry && el.matches('div.text-sm.text-muted-foreground.truncate') &&
-        el.closest('[data-testid="plugin-suggestion-card"]') &&
-        (source === 'Disabled. Open the plugin page to finish setup.' ||
-         source === 'Sign in to finish setting up this plugin.')) {
-      var statusTrans = translateSingleUnit(source);
-      if (statusTrans) entry = { translation: statusTrans };
-    }
-    if (entry && (getElementTranslationMode(el.parentElement) === 2 || !!el.closest('[data-testid="plugin-suggestion-card"]')) &&
-        !el.dispatchEvent(new root.CustomEvent(
+    var parentMode = el.parentElement ? getElementTranslationMode(el.parentElement) : 2;
+    var allowSuggestionCard = parentMode === 1 && !!el.closest('[data-testid="plugin-suggestion-card"]');
+    if (entry && (parentMode === 2 || allowSuggestionCard) && !el.dispatchEvent(new root.CustomEvent(
       'agy-localization-check-official-plugin-description', {detail: source, cancelable: true}
     ))) {
       primary = primary || texts[0];
@@ -1123,10 +1285,76 @@
     var message = SITE_DATA_MESSAGES.find(function (parts) {
       return readOriginalText(prefix) === parts[0] && readOriginalText(suffix) === parts[1];
     });
-    if (!message || !/^\S+$/.test(readOriginalText(host) || '')) return false;
+    var value = readOriginalText(host);
+    if (!message || !value || (message[0] !== 'No sites match “' && !/^\S+$/.test(value))) return false;
     writeLocalizedText(prefix, message[2], 'site-data');
     restoreLocalizedText(host);
     writeLocalizedText(suffix, message[3], 'site-data');
+    return true;
+  }
+
+  function translateContextTokenCount(el) {
+    if (el?.tagName !== 'SPAN' || !el.classList.contains('text-muted-foreground') ||
+        el.childNodes.length > 5 || !el.closest('[data-testid="context-usage-panel"]')) return false;
+    var nodes = Array.from(el.childNodes);
+    var parts = nodes.map(readOriginalText);
+    if (parts.some(function (part) { return part === null; })) return false;
+    var count = parts.join('').match(/^(\d+(?:\.\d+)?[KM]?) of (\d+(?:\.\d+)?[KM]?) tokens$/);
+    if (!count) return false;
+    if (parts.length === 1) {
+      writeLocalizedText(nodes[0], count[1] + ' / ' + count[2] + ' Token', 'context-token-count');
+      return true;
+    }
+    if (parts[0] !== count[1] || parts[parts.length - 2] !== count[2] ||
+        parts[parts.length - 1] !== ' tokens' || parts.slice(1, -2).join('') !== ' of ') return false;
+    writeLocalizedText(nodes[1], ' /' + (parts.length === 4 ? ' ' : ''), 'context-token-count');
+    writeLocalizedText(nodes[nodes.length - 1], ' Token', 'context-token-count');
+    return true;
+  }
+
+  function translateAgentDataDeletionFragments(el) {
+    if (el?.tagName !== 'P' || el.childNodes.length !== 7 ||
+        readOriginalText(el.firstChild) !== 'This permanently deletes all of your ' ||
+        !el.closest('[role="dialog"]')?.querySelector('[data-testid="confirm-delete-all-user-data"]')) return false;
+    var nodes = [...el.childNodes];
+    var agents = readOriginalText(nodes[1]);
+    var label = agents === 'Cloud Agents' ? '云端智能体' : agents === 'Remote Agents' ? '远程智能体' : null;
+    if (!label || readOriginalText(nodes[2]) !== ' conversations, projects, scheduled tasks, connected plugins and settings, and stops any running ' ||
+        readOriginalText(nodes[3]) !== agents.toLowerCase() ||
+        readOriginalText(nodes[4]) !== ". It can't be undone. Data in the desktop app and your Google account are not affected, and you can keep using " ||
+        readOriginalText(nodes[5]) !== agents || readOriginalText(nodes[6]) !== ' afterwards.') return false;
+    var translated = ['这会永久删除你的所有', label, '会话、项目、定时任务、已连接插件和设置，并停止正在运行的',
+      label, '。此操作无法撤销。桌面应用和 Google 账号中的数据不受影响，之后仍可继续使用', label, '。'];
+    for (var i = 0; i < nodes.length; i++) {
+      writeLocalizedText(nodes[i], translated[i], 'agent-data-deletion');
+    }
+    return true;
+  }
+
+  var APPROVED_SITES_ORIGIN_PATHS = {
+    'Settings \u2192 General \u2192 Permissions': 1,
+    'Settings \u2192 Browser \u2192 Browser Subagent': 1
+  };
+
+  function translateApprovedSitesSharedNotice(el) {
+    if (el?.tagName !== 'P' || el.childNodes.length !== 4 ||
+        !el.classList.contains('text-muted-foreground') ||
+        !el.closest('.settings-modal-container')) return false;
+    var nodes = [...el.childNodes];
+    var originSpan = nodes[1];
+    var originTextNode = originSpan?.tagName === 'SPAN' && originSpan.childNodes.length === 1 &&
+      originSpan.firstChild?.nodeType === 3 ? originSpan.firstChild : null;
+    var originSource = originTextNode ? readOriginalText(originTextNode) : null;
+    if (readOriginalText(nodes[0]) !== 'Opened from ' ||
+        !originSource || !Object.hasOwn(APPROVED_SITES_ORIGIN_PATHS, originSource) ||
+        readOriginalText(nodes[2]) !== ' ' ||
+        readOriginalText(nodes[3]) !== '\u2014 edits here update the single shared list.') {
+      return false;
+    }
+    writeLocalizedText(nodes[0], '从 ', 'approved-sites-shared');
+    writeLocalizedText(originTextNode, translateSingleUnit(originSource) || originSource, 'approved-sites-shared');
+    writeLocalizedText(nodes[2], '', 'approved-sites-shared');
+    writeLocalizedText(nodes[3], ' 打开 — 此处的编辑会更新同一份共享列表。', 'approved-sites-shared');
     return true;
   }
 
@@ -1193,58 +1421,120 @@
     el[MARK_ATTR + '_' + attr] = value;
   }
 
-  var PLUGIN_SUGGESTION_FIXED_LABELS = {
-    "Plugins are unavailable until your organization's policy loads.": 1,
-    "Plugins are disabled by your organization.": 1,
-    "The plugin marketplace is disabled by your organization.": 1,
-    "Couldn't load the suggested plugin.": 1,
-    "The suggested plugin isn't in the marketplace.": 1,
-    'Suggested plugin:': 1,
-    'Disabled. Open the plugin page to finish setup.': 1,
-    'Sign in to finish setting up this plugin.': 1,
-    'Skill': 1,
-    'Local only': 1,
-    'Remote only': 1,
-    'Blocked': 1,
-    'Disabled': 1,
-    'Sign in': 1,
-    'Sign in needed': 1,
-    'Add': 1,
-    'Added': 1,
-    'Adding...': 1
-  };
-
-  function getPluginSuggestionCardContainer(el) {
-    return el?.closest?.('[data-testid="plugin-suggestion-card"], [data-testid="plugin-suggestion-card-unavailable"], [data-testid="plugin-card-fallback"]') || null;
+  function translateQuotaResetText(text) {
+    if (text === 'Resets in <1m' || text === 'resets in <1m') return '不到 1 分钟后重置';
+    var reset = /^resets in (?:(\d+)d ?)?(?:(\d+)h ?)?(?:(\d+)m)?$/i.exec(text.trim());
+    if (!reset || (!reset[1] && !reset[2] && !reset[3])) return null;
+    var parts = [
+      reset[1] && reset[1] + ' 天',
+      reset[2] && reset[2] + ' 小时',
+      reset[3] && reset[3] + ' 分钟'
+    ].filter(Boolean);
+    return parts.join(' ') + '后重置';
   }
 
-  function isInsideProtectedPluginCardField(el, allowTitleButton) {
-    var selector = allowTitleButton
-      ? 'code, pre, [contenteditable], [data-ag-localization-skip]'
-      : 'code, pre, [contenteditable], [data-ag-localization-skip], [data-testid="customization-card"] .font-medium.text-foreground.truncate';
-    return !el || !!el.closest?.(selector);
+  var QUOTA_PERIOD_UNITS = { s: ' 秒', m: ' 分钟', h: ' 小时', d: ' 天' };
+
+  function formatQuotaWindowTranslation(text) {
+    if (text === 'Daily limit' || text === 'Daily Limit') return '每日限额';
+    if (text === 'Weekly limit' || text === 'Weekly Limit') return '周限额';
+    var timed = /^(\d+)([smhd]) limit$/i.exec(text);
+    return timed ? timed[1] + QUOTA_PERIOD_UNITS[timed[2].toLowerCase()] + '限额' : null;
   }
 
-  function translatePluginSuggestionCardText(node) {
-    var parent = node && node.parentElement;
-    if (!parent || !getPluginSuggestionCardContainer(parent) || isInsideProtectedPluginCardField(parent)) return false;
-    var original = readOriginalText(node);
-    var trimmed = original ? original.trim() : '';
-    if (!trimmed) return false;
-    if (trimmed === 'Retry' && parent.closest('[data-testid="plugin-card-fallback"]')) {
-      var retryLabel = translateSingleUnit('Retry');
-      if (retryLabel) {
-        writeLocalizedText(node, original.replace(trimmed, retryLabel));
-        return true;
-      }
+  function translateModelQuotaWindowLabel(text, el, kind) {
+    var formatted = formatQuotaWindowTranslation(text);
+    if (!formatted || !el?.dispatchEvent) return null;
+    var accepted = !el.dispatchEvent(new root.CustomEvent('agy-localization-check-model-quota-window', {
+      detail: JSON.stringify({ kind: kind, label: text }),
+      cancelable: true
+    }));
+    return accepted ? formatted : null;
+  }
+
+  function isModelQuotaBodyElement(el) {
+    return !!(el?.closest?.('[data-testid="model-quota-panel"]') &&
+      !el.closest('[data-testid="model-quota-plan-footer"]'));
+  }
+
+  function translateModelQuotaBodyText(text, el) {
+    var panel = el?.closest('[data-testid="model-quota-panel"]');
+    if (!panel || el.closest('[data-testid="model-quota-plan-footer"]')) return null;
+    if (/^\d+% left$/.test(text)) return '剩余 ' + text.slice(0, -5);
+    if (text === 'Usage' && el.tagName === 'SPAN' &&
+        el.parentElement?.parentElement === panel && el.parentElement.classList.contains('justify-between')) {
+      return translateSingleUnit(text);
     }
-    if (!Object.hasOwn(PLUGIN_SUGGESTION_FIXED_LABELS, trimmed)) return false;
-    var translated = translateSingleUnit(trimmed);
-    if (!translated || translated === trimmed) return false;
-    writeLocalizedText(node, original.replace(trimmed, translated));
+    if (text === 'Refreshing...' && el.closest('[data-testid="model-quota-refreshing"]')) {
+      return translateSingleUnit(text);
+    }
+    if (text === 'No quota information available.' && el.parentElement === panel &&
+        el.classList.contains('text-center')) {
+      return translateSingleUnit(text);
+    }
+    var row = el.closest('div.grid');
+    if (!row || !panel.contains(row)) return text;
+    if (el.classList.contains('col-span-2') && el.parentElement === row) {
+      var split = text.match(/^([\s\S]+?), (resets in [\s\S]+)$/i);
+      if (split) {
+        var left = translateModelQuotaWindowLabel(split[1], el, 'detail') || split[1];
+        var right = translateQuotaResetText(split[2]);
+        return right ? left + '，' + right : text;
+      }
+      return translateQuotaResetText(text) || translateModelQuotaWindowLabel(text, el, 'detail') || text;
+    }
+    if (el.tagName === 'SPAN' && el.classList.contains('truncate') && el.parentElement === row) {
+      return translateModelQuotaWindowLabel(text, el, 'title') || text;
+    }
+    return text;
+  }
+
+  function isHardProtectedInlineContainer(el) {
+    return !!el?.closest?.('code, pre, script, style, textarea, [data-ag-localization-skip], [data-markdown-root], [data-testid="user-input-step"], [data-testid="user-message-content"]');
+  }
+
+  function isResolvingLinkPill(pill) {
+    return !!pill && pill.hasAttribute('data-quotable-inline') &&
+      pill.tagName !== 'BUTTON' && pill.tagName !== 'A' &&
+      pill.getAttribute('role') !== 'button' &&
+      !pill.closest('button, a, [role="button"]') &&
+      !!pill.querySelector('.animate-spin');
+  }
+
+  function translateResolvingMentionText(node) {
+    var parent = node?.parentElement;
+    var pill = parent?.closest('[data-quotable-inline]');
+    if (!pill || parent.closest('.animate-spin') || isHardProtectedInlineContainer(pill) ||
+        readOriginalText(node) !== 'Resolving link…') {
+      if (textEdits.get(node)?.scope === 'resolving-link') restoreLocalizedText(node);
+      return false;
+    }
+    if (!isResolvingLinkPill(pill)) {
+      if (textEdits.get(node)?.scope === 'resolving-link') restoreLocalizedText(node);
+      return false;
+    }
+    var localized = translateSingleUnit('Resolving link…');
+    if (!localized) return false;
+    writeLocalizedText(node, localized, 'resolving-link');
     return true;
   }
 
+  var PLUGIN_CARD_UNAVAILABLE_MESSAGES = {
+    "Couldn't load the suggested plugin.": 1,
+    "The suggested plugin isn't in the marketplace.": 1,
+    'Plugins are disabled by your organization.': 1,
+    'The plugin marketplace is disabled by your organization.': 1
+  };
+  var PLUGIN_SUGGESTION_BADGE_LABELS = {
+    Skill: 1,
+    'Sign in': 1,
+    'Sign in needed': 1,
+    Add: 1,
+    'Adding...': 1,
+    Added: 1,
+    Disabled: 1,
+    Blocked: 1
+  };
   var PLUGIN_SUGGESTION_ACTION_PREFIXES = [
     ['Open ', '打开 '],
     ['Sign in to ', '登录 '],
@@ -1253,46 +1543,126 @@
     ['Added ', '已添加 ']
   ];
 
+  function readOriginalElementText(el) {
+    if (!el) return '';
+    var text = '';
+    var walker = doc.createTreeWalker(el, root.NodeFilter.SHOW_TEXT);
+    for (var n = walker.nextNode(); n; n = walker.nextNode()) {
+      text += readOriginalText(n) ?? '';
+    }
+    return text.trim();
+  }
+
+  function isPluginStatusBadge(el, expectedLabel) {
+    if (!el || el.classList?.contains('truncate')) return false;
+    if (!el.matches?.('span.pointer-events-none, [class*="rounded"]')) return false;
+    return readOriginalElementText(el) === expectedLabel;
+  }
+
+  function hasSuggestionBadge(card, label) {
+    var badges = card.querySelectorAll('span.pointer-events-none, [class*="rounded"]');
+    for (var i = 0; i < badges.length; i++) {
+      if (isPluginStatusBadge(badges[i], label)) return true;
+    }
+    return false;
+  }
+
+  function hasSuggestionSignInControl(card) {
+    if (hasSuggestionBadge(card, 'Sign in needed')) return true;
+    var buttons = card.querySelectorAll('button');
+    for (var i = 0; i < buttons.length; i++) {
+      if (readOriginalElementText(buttons[i]) === 'Sign in') return true;
+    }
+    return false;
+  }
+
+  function translatePluginSuggestionCardText(node) {
+    var parent = node?.parentElement;
+    var container = parent?.closest('[data-testid="plugin-suggestion-card"], ' +
+      '[data-testid="plugin-suggestion-card-unavailable"], [data-testid="plugin-card-fallback"]');
+    if (!container || isHardProtectedInlineContainer(parent)) return false;
+    var containerId = container.getAttribute('data-testid');
+    var original = readOriginalText(node);
+    var trimmed = original && original.trim();
+    if (!trimmed) return false;
+    var localized = null;
+    if (containerId === 'plugin-suggestion-card-unavailable') {
+      if (parent === container && Object.hasOwn(PLUGIN_CARD_UNAVAILABLE_MESSAGES, trimmed)) {
+        localized = translateSingleUnit(trimmed);
+      }
+    } else if (containerId === 'plugin-card-fallback') {
+      if (parent === container && trimmed === 'Suggested plugin:') {
+        localized = translateSingleUnit(trimmed);
+      } else if (trimmed === 'Retry' && parent.tagName === 'BUTTON') {
+        localized = translateSingleUnit('Retry');
+      }
+    } else if (Object.hasOwn(PLUGIN_SUGGESTION_BADGE_LABELS, trimmed) &&
+        (parent.tagName === 'BUTTON' || parent.matches('span.pointer-events-none, [class*="rounded"]')) &&
+        !parent.closest('p[role="alert"], div.font-medium.text-foreground.truncate')) {
+      localized = translateSingleUnit(trimmed);
+    } else if (parent.matches('div.text-sm.text-muted-foreground.truncate') &&
+        parent.closest('[data-testid="customization-card"]') &&
+        !hasSuggestionBadge(container, 'Blocked')) {
+      if (trimmed === 'Disabled. Open the plugin page to finish setup.' && hasSuggestionBadge(container, 'Disabled')) {
+        localized = translateSingleUnit(trimmed);
+      } else if (trimmed === 'Sign in to finish setting up this plugin.' && hasSuggestionSignInControl(container)) {
+        localized = translateSingleUnit(trimmed);
+      }
+    }
+    if (!localized) {
+      if (textEdits.get(node)?.scope === 'plugin-suggestion-card') restoreLocalizedText(node);
+      return false;
+    }
+    writeLocalizedText(node, original.replace(trimmed, localized), 'plugin-suggestion-card');
+    return true;
+  }
+
+  function restoreSingleLocalizedAttribute(el, attr) {
+    var edits = attributeEdits.get(el);
+    var edit = edits?.[attr];
+    if (!edit) return;
+    if (el.getAttribute(attr) === edit.localized) el.setAttribute(attr, edit.source);
+    delete edits[attr];
+    el[MARK_ATTR + '_' + attr] = undefined;
+    if (Object.keys(edits).length === 0) attributeEdits.delete(el);
+  }
+
   function translatePluginSuggestionCardAttributes(el) {
-    if (!el || !el.hasAttribute || !getPluginSuggestionCardContainer(el) || isInsideProtectedPluginCardField(el, true)) return false;
-    var cardName = el.closest('[data-testid="plugin-suggestion-card"]')
-      ?.querySelector('[data-testid="customization-card"][data-card-name]')
+    var card = el?.closest?.('[data-testid="plugin-suggestion-card"]');
+    if (!card || isHardProtectedInlineContainer(el)) return false;
+    var cardName = card.querySelector('[data-testid="customization-card"][data-card-name]')
       ?.getAttribute('data-card-name');
     var handled = false;
     for (var attr of ['title', 'aria-label']) {
       var current = el.getAttribute(attr);
+      if (!current) continue;
       var edit = attributeEdits.get(el)?.[attr];
       var source = edit?.localized === current ? edit.source : current;
-      if (source && Object.hasOwn(PLUGIN_SUGGESTION_FIXED_LABELS, source.trim())) {
-        var translated = translateSingleUnit(source.trim());
-        if (translated) {
-          writeLocalizedAttribute(el, attr, translated);
-          handled = true;
-          continue;
+      var localized = null;
+      if (attr === 'title') {
+        if (source === 'Sign in to finish setting up this plugin.' && isPluginStatusBadge(el, 'Sign in needed')) {
+          localized = translateSingleUnit(source);
+        } else if (source === 'Disabled. Open the plugin page to finish setup.' && isPluginStatusBadge(el, 'Disabled')) {
+          localized = translateSingleUnit(source);
         }
-      }
-      if (attr === 'aria-label' && cardName && source) {
+      } else if (attr === 'aria-label' && cardName &&
+          (el.tagName === 'BUTTON' || el.tagName === 'A' || el.getAttribute('role') === 'button')) {
         for (var i = 0; i < PLUGIN_SUGGESTION_ACTION_PREFIXES.length; i++) {
           var prefix = PLUGIN_SUGGESTION_ACTION_PREFIXES[i];
           if (source === prefix[0] + cardName) {
-            writeLocalizedAttribute(el, attr, prefix[1] + cardName);
-            handled = true;
+            localized = prefix[1] + cardName;
             break;
           }
         }
       }
+      if (localized) {
+        writeLocalizedAttribute(el, attr, localized);
+        handled = true;
+      } else if (edit?.localized === current) {
+        restoreSingleLocalizedAttribute(el, attr);
+      }
     }
     return handled;
-  }
-
-  function translateResolvingMentionText(node) {
-    if (!node || !node.parentElement?.closest?.('[data-quotable-inline]')) return false;
-    var original = readOriginalText(node);
-    if (original !== 'Resolving link…') return false;
-    var localized = translateSingleUnit(original);
-    if (!localized) return false;
-    writeLocalizedText(node, localized);
-    return true;
   }
 
   function restoreProtectedSubtree(el) {
@@ -1303,11 +1673,22 @@
       if (node.nodeType === 3) {
         if (!translateUserMessageClock(node) && !translateSideQuestionOriginText(node) &&
             !translateResolvingMentionText(node) && !translatePluginSuggestionCardText(node) &&
-            !(node.parentElement && translateOfficialPluginDescription(node.parentElement))) restoreLocalizedText(node);
+            !(textEdits.get(node)?.scope === 'official-plugin-description' && translateOfficialPluginDescription(node.parentElement))) {
+          restoreLocalizedText(node);
+        }
       }
-      else if (!translateSideQuestionOriginAttributes(node) && !translatePluginSuggestionCardAttributes(node)) restoreLocalizedAttributes(node);
+      else if (!translateSideQuestionOriginAttributes(node) && !translatePluginSuggestionCardAttributes(node) &&
+          !attributeEdits.get(node)?.title?.officialPluginDescription) {
+        restoreLocalizedAttributes(node);
+      }
       node = walker.nextNode();
     }
+  }
+
+  function readOriginalAriaLabel(el) {
+    var current = el.getAttribute('aria-label');
+    var edit = attributeEdits.get(el)?.['aria-label'];
+    return edit && edit.localized === current ? edit.source : current;
   }
 
   function getLocalizedModelSelectorLabel(el) {
@@ -1315,9 +1696,7 @@
         getElementTranslationMode(el.parentElement) !== 2) return null;
     var model = el.getAttribute('data-model-label');
     if (!model) return null;
-    var current = el.getAttribute('aria-label');
-    var edit = attributeEdits.get(el)?.['aria-label'];
-    var source = edit && edit.localized === current ? edit.source : current;
+    var source = readOriginalAriaLabel(el);
     var prefix = 'Select model, current: ' + model;
     var localized = '选择模型，当前：' + model;
     if (source === prefix) return localized;
@@ -1440,7 +1819,10 @@
     if (!builtinSlashDescriptions || !descEl) return { inMentionMenu: false, verified: false, entry: null, hasProtectedNode: false, menuTextNodes: [] };
     var inMentionMenu = !!descEl.closest?.('[data-mention-menu]');
     var row = descEl.closest('[role="option"]') || descEl.parentElement;
-    if (isPureRtlDescription(descEl) || !inMentionMenu ||
+    var descRow = descEl.parentElement;
+    var isCategory = descRow?.getAttribute?.('data-testid') === 'menu-category-row';
+    var rowIcon = descRow?.firstElementChild?.querySelector?.('.google-symbols')?.textContent.trim();
+    if (isPureRtlDescription(descEl) || isCategory || rowIcon === 'terminal' || !inMentionMenu ||
         getElementTranslationMode(descEl.parentElement) !== 2) {
       return { inMentionMenu: inMentionMenu, verified: false, entry: null, hasProtectedNode: false, menuTextNodes: [], row: row };
     }
@@ -1535,25 +1917,29 @@
 
   function translateTextNode(node, parentMode) {
     if (!node || node.nodeType !== 3) return;
-    if (translateSideQuestionOriginText(node)) return;
-    if (translatePluginSuggestionCardText(node)) return;
+    if (translateSideQuestionOriginText(node) || translateResolvingMentionText(node) ||
+        translatePluginSuggestionCardText(node)) return;
     var parent = node.parentElement || node.parentNode;
     var slashDesc = builtinSlashDescriptions ? findBuiltinSlashDescriptionRoot(parent) : null;
-    if (slashDesc) {
-      translateBuiltinSlashDescription(slashDesc);
+    if (slashDesc && translateBuiltinSlashDescription(slashDesc)) {
       return;
     }
     var mode = parentMode === undefined ? getElementTranslationMode(parent) : parentMode;
     if (parent && (mode !== 2 || parent.tagName === 'INPUT' || parent.tagName === 'TEXTAREA')) {
       var allowOfficialDesc = mode === 0 || (mode === 1 && !!parent.closest('[data-testid="plugin-suggestion-card"]'));
       if ((!allowOfficialDesc || !translateOfficialPluginDescription(parent)) &&
-          !(mode === 0 && (translateUserMessageClock(node) || translateResolvingMentionText(node)))) restoreLocalizedText(node);
+          !(mode === 0 && translateUserMessageClock(node))) restoreLocalizedText(node);
       return;
     }
     if (translateSiteDataFragments(parent)) return;
     if (translateModelQuotaFragments(parent)) return;
+    if (translateContextTokenCount(parent)) return;
+    if (translateAgentDataDeletionFragments(parent)) return;
+    if (translateApprovedSitesSharedNotice(parent)) return;
+    if (parent?.tagName === 'SPAN' && translateApprovedSitesSharedNotice(parent.parentElement)) return;
     var edit = textEdits.get(node);
-    if (edit?.scope === 'site-data' || edit?.scope === 'model-quota') {
+    if (edit?.scope === 'site-data' || edit?.scope === 'model-quota' || edit?.scope === 'context-token-count' ||
+        edit?.scope === 'agent-data-deletion' || edit?.scope === 'approved-sites-shared' || edit?.scope === 'resolving-link') {
       restoreLocalizedText(node);
       edit = undefined;
     }
@@ -1563,6 +1949,21 @@
     }
     if (edit?.scope === 'builtin-slash-description') {
       restoreLocalizedText(node);
+      return;
+    }
+
+    if (parent && (edit?.scope === 'model-quota-label' ||
+        (parent.closest('[data-testid="model-quota-panel"]') && !parent.closest('[data-testid="model-quota-plan-footer"]')))) {
+      var quotaSource = edit?.localized === node.nodeValue ? edit.source : node.nodeValue;
+      var quotaTrimmed = quotaSource && quotaSource.trim();
+      var quotaLocalized = quotaTrimmed ? translateModelQuotaBodyText(quotaTrimmed, parent) : null;
+      if (quotaLocalized !== null && quotaLocalized !== quotaTrimmed) {
+        writeLocalizedText(node, quotaSource.replace(quotaTrimmed, quotaLocalized), 'model-quota-label');
+      } else if (edit?.scope === 'model-quota-label') {
+        restoreLocalizedText(node);
+      } else if (quotaSource) {
+        node._agyOriginal = node.nodeValue;
+      }
       return;
     }
 
@@ -1718,9 +2119,10 @@
           var markKey = MARK_ATTR + '_' + attr;
           if (el[markKey] === val) continue;
 
-          var trans = isModelQuotaBodyElement(el) ? translateModelQuotaBodyText(val) : (
+          var trans = isModelQuotaBodyElement(el) ? translateModelQuotaBodyText(val, el) : (
             (attr === 'aria-label' && val.startsWith('Agent permissions preset') ? translatePresetAccessibility(val, el) : null) ??
             (attr === 'title' && val.startsWith('Waiting on ') ? translateQueuedStatus(val, el.getAttribute('data-testid')) : null) ??
+            (attr === 'aria-label' ? translateBrowserAndContextAccessibility(val, el) : null) ??
             translateMarketplaceCategory(val, el) ?? translateFeaturedAttribute(val, attr, el) ?? translateSingleUnit(val)
           );
           if (attr === 'title' && val === 'New Side Question' && isSideQuestionDraftTitle(el)) {
@@ -1733,8 +2135,22 @@
             trans = translateStepPlan(val);
           } else if (attr === 'placeholder' && val === '(tell the agent what to do instead)' && isPermissionWriteIn(el)) {
             trans = '（告诉智能体改做什么）';
+          } else if (attr === 'title' && isPluginStatusBadge(el, 'Blocked')) {
+            trans = val;
           } else if (attr === 'title' && el.getAttribute('data-testid') === 'permission-trigger-command') {
             trans = val;
+          } else if (attr === 'title' && el.getAttribute('data-testid') === 'artifact-row' && el.matches(newTabItemRows)) {
+            trans = val;
+          } else if (attr === 'aria-label' && /^(?:Retry loading sign-in for|Reconnect|Disconnect|Connect) /.test(val)) {
+            trans = translatePluginConnectionAccessibility(val, el) ??
+              (val.startsWith('Retry loading sign-in for ') && el.closest('[data-testid="plugin-detail"]')
+                ? '重试加载 ' + val.slice('Retry loading sign-in for '.length) + ' 的登录状态'
+                : trans);
+          } else if (attr === 'aria-label' && el.getAttribute('data-testid') === 'cloud-trigger-credential-warning') {
+            trans = translateAutomationCredentialExpiry(val) ?? trans;
+          } else if (attr === 'title' && el.getAttribute('data-agy-badge') === 'redacted') {
+            var reason = el.getAttribute('data-agy-redact-reason');
+            if (reason && val === 'Hidden by policy (' + reason + ').') trans = '已按策略隐藏（' + reason + '）。';
           } else if ((attr === 'title' || attr === 'aria-label') &&
               el.getAttribute('data-testid') === 'aux-pane-floating-composer-status') {
             var restoreSplit = ' — restore split view';
@@ -1752,9 +2168,6 @@
             var siteInfoLabel = translateSingleUnit('View site information');
             var status = val.slice(0, -'. View site information'.length);
             if (siteInfoLabel) trans = (Object.hasOwn(exactDict, status) ? exactDict[status] : status) + '。' + siteInfoLabel;
-          } else if (attr === 'aria-label' && val.startsWith('Retry loading sign-in for ') &&
-              el.closest('[data-testid="plugin-detail"]')) {
-            trans = '重试加载 ' + val.slice('Retry loading sign-in for '.length) + ' 的登录状态';
           } else if (attr === 'aria-label' && val.includes(', ') &&
               (el.getAttribute('data-testid') === 'plugins-create-with-prompt' ||
                el.getAttribute('data-testid') === 'marketplace-invitation')) {
@@ -1774,6 +2187,9 @@
               el.closest('[data-testid^="shortcut-row-"]')) {
             var shortcutAction = translateSingleUnit(val.slice('Reset '.length, -' to default'.length));
             if (shortcutAction) trans = '将' + shortcutAction + '恢复为默认设置';
+          } else if (attr === 'placeholder' && el.tagName === 'TEXTAREA' && val.startsWith('example:\n') &&
+              el.closest('[data-testid="command-setup-script-input"]')) {
+            trans = '示例：\n' + val.slice('example:\n'.length);
           } else if (attr === 'placeholder' && el.tagName === 'INPUT') {
             if (val === 'Search Hosts…' && el.parentElement?.getAttribute('data-testid') === 'project-selector-ssh-host-search') {
               trans = '搜索主机…';
@@ -1829,6 +2245,9 @@
     // 联合文本自愈：如果元素直接子节点全为纯文本节点且数量 > 1（常见于 React 碎片化模板拆分，如 "All ", e, "s run as Flash."）
     if (translateOwnContent && translateSiteDataFragments(el)) return;
     if (translateOwnContent && translateModelQuotaFragments(el)) return;
+    if (translateOwnContent && translateContextTokenCount(el)) return;
+    if (translateOwnContent && translateAgentDataDeletionFragments(el)) return;
+    if (translateOwnContent && translateApprovedSitesSharedNotice(el)) return;
     var first = el.firstChild;
     var parentTestId = el.parentElement?.getAttribute('data-testid');
     var skipTextCombine = parentTestId === 'aux-pane-floating-composer-comment-badge' ||
@@ -1950,7 +2369,9 @@
   var observedDocumentPath = doc && doc.location ? doc.location.pathname : '';
   var pendingNodeSet = typeof Set !== 'undefined' ? new Set() : null;
   var scanJobs = [];
-  var foregroundSelector = '.settings-modal-container, [data-testid="model-selector-panel"], [data-testid="model-quota-panel"]';
+  // 下拉菜单可通过 portal 挂载在设置面板外层，需一并纳入首帧前景选择器
+  var foregroundSelector = '.settings-modal-container, [data-testid="model-selector-panel"], ' +
+    '[data-testid="model-quota-panel"], [data-select-popup]';
   var pendingForeground = new Set();
   var foregroundJobs = [];
   var rafScheduled = false;
@@ -2105,6 +2526,23 @@
     }
   }
 
+  function enqueueDynamicScopeDependents(target, classMutation) {
+    var el = target?.nodeType === 1 ? target : target?.parentElement;
+    if (!el?.closest) return;
+    if (classMutation) {
+      var pill = el.closest('[data-quotable-inline]');
+      if (pill) enqueueNode(pill);
+      return;
+    }
+    var scope = el.closest('[data-quotable-inline], [data-testid="plugin-suggestion-card"]');
+    if (!scope) return;
+    if (scope.hasAttribute('data-quotable-inline')) {
+      enqueueNode(scope);
+    } else if (el === scope || el.closest('span.pointer-events-none, [class*="rounded"], button')) {
+      enqueueNode(scope);
+    }
+  }
+
   function recordMutations(mutations) {
     // A SPA route can reuse an unchanged breadcrumb node with a different role.
     if (doc.location.pathname !== observedDocumentPath) {
@@ -2116,6 +2554,7 @@
       var mutation = mutations[i];
       if (mutation.type === 'childList') {
         enqueuePermissionPresetDependents(mutation.target);
+        enqueueDynamicScopeDependents(mutation.target, false);
         enqueueMenuOptionDependents(mutation.target);
         var added = mutation.addedNodes;
         for (var j = 0; j < added.length; j++) {
@@ -2133,6 +2572,7 @@
         }
       } else if (mutation.type === 'characterData') {
         enqueuePermissionPresetDependents(mutation.target.parentElement);
+        enqueueDynamicScopeDependents(mutation.target.parentElement, false);
         // Writes made while observing belong to the renderer, even when the value is unchanged.
         textEdits.delete(mutation.target);
         mutation.target._agyOriginal = undefined;
@@ -2147,6 +2587,7 @@
           enqueueNode(mutation.target);
         }
       } else if (mutation.type === 'attributes') {
+        enqueueDynamicScopeDependents(mutation.target, mutation.attributeName === 'class');
         if (mutation.attributeName === 'class' && !isFloatingComposerPreview(mutation.target)) continue;
         var edits = attributeEdits.get(mutation.target);
         if (edits) delete edits[mutation.attributeName];
@@ -2192,6 +2633,10 @@
       doc.addEventListener('agy-localization-slash-menu-recheck', function () {
         recheckMentionMenuEntries();
       });
+      doc.addEventListener('agy-localization-recheck-model-quota', function (event) {
+        var target = event.target?.nodeType === 1 ? event.target : doc.querySelector('[data-testid="model-quota-panel"]');
+        if (target) safeTranslateNodes([target]);
+      }, true);
     }
 
     // 首次全量扫描

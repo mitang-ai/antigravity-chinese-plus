@@ -2573,7 +2573,7 @@
   "Moved to Resolved.": "已移至“已解决”。",
   "Auto-Resolve": "自动解决",
   "Locked while grouped by Status": "按状态分组时已锁定",
-  "Show Automations": "显示自动化任务",
+  "Show Automations": "显示自动化",
   "Show Plugins": "显示插件",
   "Working Section": "工作中分组",
   "Coordinators Options": "协调者选项",
@@ -2766,5 +2766,7 @@
   "Question waiting": "有问题待回复",
   "Unread message": "未读消息",
   "Conversation input": "对话输入",
-  "Model unavailable, retrying": "模型暂不可用，正在重试"
+  "Model unavailable, retrying": "模型暂不可用，正在重试",
+  "Export Artifact": "导出产物",
+  "Saved!": "已保存！"
 }
