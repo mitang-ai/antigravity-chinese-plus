@@ -1139,8 +1139,6 @@
   "System default app": "系统默认应用",
   "The voice Jetski speaks with.": "Jetski 使用的语音音色。",
   "How loud Jetski's voice is.": "Jetski 语音的播报音量。",
-  "Previous voice": "上一个音色",
-  "Next voice": "下一个音色",
   "Voice Speed": "语速",
   "Developer: Reset Onboarding": "开发者：重置引导流程",
   "Developer: Reset NUX": "开发者：重置新用户引导 (NUX)",

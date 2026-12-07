@@ -2,11 +2,11 @@
 
 # Google Antigravity Chinese Plus (Simplified Chinese Localization & Live Translator)
 
-**Targets Antigravity App 2.38.0 & VS Code Extension 1.13.0 · Full UI Dictionary · `/` Slash Command Translations · Built-in Free Google Live Detail Translator**
+**Targets Antigravity App 2.38.0 & VS Code Extension 1.14.0 · Full UI Dictionary · `/` Slash Command Translations · Built-in Free Google Live Detail Translator**
 
 <p>
   <a href="https://github.com/mitang-ai/antigravity-chinese-plus/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mitang-ai/antigravity-chinese-plus/ci.yml?branch=main&amp;label=CI&amp;logo=github" alt="CI Status"></a>
-  <img src="https://img.shields.io/badge/Version-v3.7.0-2563eb" alt="Version v3.7.0">
+  <img src="https://img.shields.io/badge/Version-v3.7.1-2563eb" alt="Version v3.7.1">
   <img src="https://img.shields.io/badge/Antigravity_App-2.38.0-10b981" alt="Targets Antigravity 2.38.0">
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-475569" alt="Supported Platforms">
   <img src="https://img.shields.io/badge/Node.js-%3E%3D18-16a34a?logo=node.js" alt="Requires Node.js 18+">
@@ -24,7 +24,7 @@
 
 </div>
 
-Google Antigravity currently ships without an official Simplified Chinese UI, and marketplace extension details along with built-in slash command descriptions are largely delivered dynamically. This open-source, source-only localization toolkit patches your local desktop client and VS Code extension while keeping a verified pristine backup — combining **5,117 exact UI entries**, **445 pattern rules**, **`/` slash command descriptions**, and a built-in **free Google live translator** with persistent local caching.
+Google Antigravity currently ships without an official Simplified Chinese UI, and marketplace extension details along with built-in slash command descriptions are largely delivered dynamically. This open-source, source-only localization toolkit patches your local desktop client and VS Code extension while keeping a verified pristine backup — combining **5,329 exact UI entries**, **450 pattern rules**, **`/` slash command descriptions**, and a built-in **free Google live translator** with persistent local caching.
 
 > **Source-Only & Privacy-First**: This repository distributes scripts and dictionaries only — never proprietary binaries (`app.asar`), and never collects or transmits user chat messages, credentials, or source code.
 
@@ -44,11 +44,11 @@ Google Antigravity currently ships without an official Simplified Chinese UI, an
 
 | Surface | Mechanism | Scope & Guardrails |
 | --- | --- | --- |
-| Settings, sidebar, permissions, Swarm UI, onboarding | Static dictionary + pattern rules | 5,331 exact entries & 450 regex patterns |
+| Settings, sidebar, permissions, Swarm UI, onboarding | Static dictionary + pattern rules | 5,329 exact entries & 450 regex patterns |
 | `/` slash command popup & built-in skills | Static dict + live fallback | Translates descriptions only; command names, `dir="rtl"` paths & React payloads stay intact |
 | Native menus, tray, disconnected & device dialogs | Electron main-process patches | Covers `menu`, `ipcHandlers`, `disconnectedPage`, `deviceChooser`, `signInCallback` |
 | Plugin/skill detail pages & Markdown READMEs | Free Google Translate + local cache | Protects `<pre>` and inline `<code>`; adaptive bottom-right bar with one-click Original toggle |
-| VS Code extension (1.13.0) | Manifest + local Webview proxy | Separate backup and restore (`node cli.js install:vscode`) |
+| VS Code extension (1.14.0) | Manifest + local Webview proxy | Separate backup and restore (`node cli.js install:vscode`) |
 | **User chat text, Monaco editor, terminals, file trees** | **Strict isolation boundary** | **Never translated, modified, or sent to any external endpoint** |
 
 ---
@@ -138,9 +138,9 @@ No API key is needed. The main-process bridge ([live-translate-main.js](core/liv
 ## Verification, Architecture & Upstream Attribution
 
 - **Verification Summary (Windows x64 · Antigravity App 2.38.0 / 2.37.0 / 2.36.0 / 2.35.2 / 2.35.0)**:
-  - `npm run build:dict`: Builds **5,331** exact entries and **450** regex rules into [dict/zh-CN.json](dict/zh-CN.json) and [dist/zh-CN.bundle.json](dist/zh-CN.bundle.json).
+  - `npm run build:dict`: Builds **5,329** exact entries and **450** regex rules into [dict/zh-CN.json](dict/zh-CN.json) and [dist/zh-CN.bundle.json](dist/zh-CN.bundle.json).
   - `npm test` (aggregating 15 test suites): Runs syntax lint, golden UI verification, JSDOM user-content isolation, Swarm panel isolation, scan performance benchmarks, ASAR backup/upgrade lifecycle, VS Code proxy patch checks, live-translator unit tests, and persistent guardian/hot-override checks (`test-guardian.js`), followed by 45 static consistency checks in `tools/ultimate-consistency-audit.js`.
-  - See [docs/maintenance/antigravity-2.38.0.md](docs/maintenance/antigravity-2.38.0.md), [docs/maintenance/antigravity-2.37.0.md](docs/maintenance/antigravity-2.37.0.md) and [docs/maintenance/antigravity-2.35.0.md](docs/maintenance/antigravity-2.35.0.md) for adaptation inspection baselines. macOS and Linux coverage consists of cross-platform automated regressions; VS Code 1.13.0 was not installed locally for live testing in this round.
+  - See [docs/maintenance/antigravity-2.38.0.md](docs/maintenance/antigravity-2.38.0.md), [docs/maintenance/antigravity-2.37.0.md](docs/maintenance/antigravity-2.37.0.md) and [docs/maintenance/antigravity-2.35.0.md](docs/maintenance/antigravity-2.35.0.md) for adaptation inspection baselines. macOS and Linux coverage consists of cross-platform automated regressions; VS Code 1.14.0 was verified via extension build/proxy/bundle tests without live desktop VS Code launch.
 
 ```bash
 npm run build:dict   # Compile layered dictionaries under dict/src/

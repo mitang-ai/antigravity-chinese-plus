@@ -16,6 +16,7 @@ const filesToCheck = [
   'core/builtin-slash-command-source.js',
   'core/model-quota-source.js',
   'core/official-plugin-description-source.js',
+  'core/vscode-patch.js',
   'core/live-translate-main.js',
   'core/live-translator.js',
   'test/verify.js',

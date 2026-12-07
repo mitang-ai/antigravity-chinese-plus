@@ -1,6 +1,6 @@
 {
-  "version": "3.7.0",
-  "buildTime": "2026-12-04T06:02:36.342Z",
+  "version": "3.7.1",
+  "buildTime": "2026-12-07T12:03:45.206Z",
   "exact": {
     ", or": "，或",
     ", or ": "，或 ",
@@ -5096,8 +5096,6 @@
     "System default app": "系统默认应用",
     "The voice Jetski speaks with.": "Jetski 使用的语音音色。",
     "How loud Jetski's voice is.": "Jetski 语音的播报音量。",
-    "Previous voice": "上一个音色",
-    "Next voice": "下一个音色",
     "Voice Speed": "语速",
     "Developer: Reset Onboarding": "开发者：重置引导流程",
     "Developer: Reset NUX": "开发者：重置新用户引导 (NUX)",

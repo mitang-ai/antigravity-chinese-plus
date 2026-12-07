@@ -2572,10 +2572,12 @@ test('2.37 model selector upgrade prompts and View Usage quota preserve model, t
         const row = doc.getElementById(rowId);
         row.__reactFiber$fixture = { stateNode: row, memoizedProps: {}, return: { memoizedProps: props, return: root } };
       };
+      const resetMeta = { description: 'Resets', resetTime: { seconds: 1796000000, nanos: 0 } };
       attach('q-row-known', { bucket: { window: 'daily' }, title: 'Daily limit', detail: undefined });
-      attach('q-row-known-detail', { bucket: { window: 'daily' }, title: 'Group', detail: 'Daily limit' });
+      attach('q-row-known-detail', { bucket: { window: 'daily', ...resetMeta }, title: 'Group', detail: 'Daily limit' });
       attach('q-row-window', { bucket: { window: '5h' }, title: '5h limit', detail: undefined });
-      attach('q-row-window-detail', { bucket: { window: '5h' }, title: 'Group', detail: '5h limit' });
+      attach('q-row-window-detail', { bucket: { window: '5h', ...resetMeta }, title: 'Group', detail: '5h limit' });
+      attach('q-row-unknown', { bucket: { window: 'custom', displayName: 'Settings', ...resetMeta }, title: 'Settings', detail: 'Settings' });
     }
   });
 
@@ -3013,6 +3015,87 @@ test('2.38 settings badge and sidebar and appearance controls translate without 
   assert.equal(document.getElementById('authored').textContent, 'SubtitleFrom settingsSeasonal touches');
 });
 
+test('2.38 voice picker follows every profile and retains the voice selected by the user', async t => {
+  const voices = [
+    ['Fola', 'Clear and friendly', '清晰友好'],
+    ['Arlo', 'Confident and clear', '自信清晰'],
+    ['Cleo', 'Warm and engaging', '温暖有感染力'],
+    ['Finn', 'Warm and approachable', '温暖亲切'],
+    ['Gero', 'Clear and friendly', '清晰友好'],
+    ['Lora', 'Clear and friendly', '清晰友好'],
+    ['Neno', 'Deep and velvety', '低沉柔滑'],
+    ['Olin', 'Light and precise', '轻盈精准'],
+    ['Tari', 'Confident and clear', '自信清晰']
+  ];
+  const frames = translationFrames();
+  const { window, document } = await fixture(t, '<p>Clear and friendly</p><button aria-label="Next voice"></button>', frames);
+  const dialog = document.createElement('section');
+  dialog.dataset.testid = 'voice-picker';
+  dialog.innerHTML = `
+    <h2>Choose Antigravity's Voice</h2>
+    <div id="subtitle">Powered by Gemini Live · You can change this in <button data-testid="voice-picker-settings-link">Settings</button> later.</div>
+    <button data-testid="voice-picker-close" aria-label="Close"></button>
+    <button data-testid="voice-picker-prev" aria-label="Previous voice" aria-disabled="true"></button>
+    <button data-testid="voice-picker-next" aria-label="Next voice"></button>
+    <div aria-live="polite"><div data-testid="voice-picker-name"></div><div id="tone"></div></div>
+    <div role="group" aria-label="Voices"></div>
+    <button data-testid="voice-picker-use"></button>`;
+  const subtitle = dialog.querySelector('#subtitle');
+  subtitle.firstChild.replaceWith(
+    document.createTextNode('Powered by Gemini Live · '),
+    document.createTextNode('You can change this in'), document.createTextNode(' '));
+  const tone = dialog.querySelector('#tone');
+  const byTestId = id => dialog.querySelector('[data-testid="voice-picker-' + id + '"]');
+  const group = dialog.querySelector('[role="group"]');
+  const controls = voices.map(([name], index) => {
+    const button = document.createElement('button');
+    button.dataset.testid = 'voice-picker-dot-' + index;
+    button.setAttribute('aria-label', `${name}, voice ${index + 1} of ${voices.length}`);
+    group.append(button);
+    return button;
+  });
+  const use = byTestId('use');
+  let selected;
+  let active;
+  use.addEventListener('click', () => { selected = voices[active][0]; });
+  document.body.append(dialog);
+
+  for (const [index, [name, source, expected]] of voices.entries()) {
+    active = index;
+    byTestId('name').textContent = name;
+    tone.textContent = source;
+    use.replaceChildren(document.createTextNode('Use '), document.createTextNode(name));
+    controls[index].setAttribute('aria-current', 'true');
+    if (index) controls[index - 1].setAttribute('aria-current', 'false');
+    await frames.waitForTranslation(window);
+    assert.equal(dialog.querySelector('h2').textContent, '选择 Antigravity 的语音');
+    assert.equal(byTestId('name').textContent, name);
+    assert.equal(tone.textContent, expected);
+    assert.equal(use.textContent, '使用 ' + name);
+    assert.equal(controls[index].getAttribute('aria-label'), `${name}，第 ${index + 1} 个语音，共 9 个`);
+    assert.equal(controls[index].getAttribute('aria-current'), 'true');
+    use.click();
+    assert.equal(selected, name);
+  }
+  assert.equal(subtitle.textContent, '由 Gemini Live 提供支持 · 稍后可在 设置 中更改。');
+  assert.equal(byTestId('close').getAttribute('aria-label'), '关闭');
+  assert.equal(byTestId('prev').getAttribute('aria-label'), '上一个语音');
+  assert.equal(byTestId('prev').getAttribute('aria-disabled'), 'true');
+  assert.equal(byTestId('next').getAttribute('aria-label'), '下一个语音');
+  assert.equal(group.getAttribute('aria-label'), '语音列表');
+  assert.equal(document.querySelector('p').textContent, 'Clear and friendly');
+  assert.equal(document.querySelector('body > button').getAttribute('aria-label'), 'Next voice');
+
+  subtitle.remove();
+  dialog.querySelector('h2').textContent = "Choose Jetski's Voice";
+  byTestId('name').textContent = 'Settings';
+  use.replaceChildren(document.createTextNode('Use '), document.createTextNode('Settings'));
+  await frames.waitForTranslation(window);
+  assert.equal(dialog.querySelector('h2').textContent, '选择 Jetski 的语音');
+  assert.equal(byTestId('name').textContent, 'Settings');
+  assert.equal(use.textContent, '使用 Settings');
+});
+
 test('2.38 voice markers and feedback localize when mounted after a call', async t => {
   const frames = translationFrames();
   const { window, document } = await fixture(t, '<span id="outside">Rate call</span>', frames);
@@ -3365,31 +3448,31 @@ test('App 2.37.0 distinguishes built-in quota windows from identically named ser
         return owner;
       };
       firstBucketRowFiber = attachQuotaFiber('row-builtin-daily', {
-        bucket: { window: 'daily', displayName: 'Ignored bucket name' },
+        bucket: { window: 'daily', displayName: 'Ignored bucket name', description: 'Daily', resetTime: { seconds: 1796000000, nanos: 0 } },
         title: 'Daily limit',
         detail: undefined,
         nested: false
       });
       attachQuotaFiber('row-group-collision', {
-        bucket: { window: 'daily', displayName: 'Ignored bucket name' },
+        bucket: { window: 'daily', displayName: 'Ignored bucket name', description: 'Daily', resetTime: { seconds: 1796000000, nanos: 0 } },
         title: 'Daily limit',
         detail: 'Daily limit',
         nested: false
       });
       attachQuotaFiber('row-bucket-fallback', {
-        bucket: { window: 'enterprise-tier', displayName: 'Daily limit' },
+        bucket: { window: 'enterprise-tier', displayName: 'Daily limit', description: 'Enterprise', resetTime: { seconds: 1796000000, nanos: 0 } },
         title: 'Daily limit',
         detail: undefined,
         nested: false
       });
       attachQuotaFiber('row-nested-weekly', {
-        bucket: { window: 'weekly', displayName: 'Weekly' },
+        bucket: { window: 'weekly', displayName: 'Weekly', description: 'Weekly', resetTime: { seconds: 1796000000, nanos: 0 } },
         title: 'Weekly limit',
         detail: undefined,
         nested: true
       });
       attachQuotaFiber('row-nested-custom-weekly', {
-        bucket: { window: 'custom-pool', displayName: 'Weekly limit' },
+        bucket: { window: 'custom-pool', displayName: 'Weekly limit', description: 'Pool', resetTime: { seconds: 1796000000, nanos: 0 } },
         title: 'Weekly limit',
         detail: '5h limit',
         nested: true
@@ -3422,6 +3505,118 @@ test('App 2.37.0 distinguishes built-in quota windows from identically named ser
     new window.CustomEvent('agy-localization-recheck-model-quota', { bubbles: true })
   );
   assert.equal(text('builtin-daily-title'), 'Daily limit');
+});
+
+test('App 2.38.0 verifies reset countdown provenance in single-bucket rows and rechecks on commit without DevTools hook', async t => {
+  const stateNode = { current: null };
+  let initialFiber;
+  const { document, window } = await fixture(t, `
+    <div data-testid="model-quota-panel">
+      <div class="flex flex-col gap-1">
+        <div class="grid" id="single-reset-valid">
+          <span class="truncate text-foreground">Standard</span>
+          <span class="flex items-center justify-end gap-1.5"><span class="text-muted-foreground"><span>70</span>% left</span></span>
+          <div id="reset-valid-detail" class="col-span-2 text-xs text-muted-foreground truncate">Resets in 1h</div>
+        </div>
+        <div class="grid" id="single-reset-displayname-collision">
+          <span class="truncate text-foreground">Team Pool</span>
+          <span class="flex items-center justify-end gap-1.5"><span class="text-muted-foreground"><span>90</span>% left</span></span>
+          <div id="reset-collision-detail" class="col-span-2 text-xs text-muted-foreground truncate">Resets in 1h</div>
+        </div>
+        <div class="grid" id="single-compound-displayname-collision">
+          <span class="truncate text-foreground">Team Pool</span>
+          <span class="flex items-center justify-end gap-1.5"><span class="text-muted-foreground"><span>55</span>% left</span></span>
+          <div id="compound-collision-detail" class="col-span-2 text-xs text-muted-foreground truncate">Custom, resets in 5h</div>
+        </div>
+        <div class="grid" id="single-compound-with-reset">
+          <span class="truncate text-foreground">Team Pool</span>
+          <span class="flex items-center justify-end gap-1.5"><span class="text-muted-foreground"><span>45</span>% left</span></span>
+          <div id="compound-valid-detail" class="col-span-2 text-xs text-muted-foreground truncate">Custom, resets in 5h</div>
+        </div>
+        <div class="grid" id="row-commit-recheck">
+          <span id="commit-recheck-title" class="truncate text-foreground">Daily limit</span>
+          <span class="flex items-center justify-end gap-1.5"><span class="text-muted-foreground"><span>80</span>% left</span></span>
+        </div>
+      </div>
+    </div>`, {
+    modelQuota: true,
+    beforeStart(doc) {
+      const rootA = { tag: 3, stateNode };
+      stateNode.current = rootA;
+      const attach = (rowId, props) => {
+        const row = doc.getElementById(rowId);
+        const owner = { memoizedProps: props, return: rootA };
+        const host = { stateNode: row, memoizedProps: {}, return: owner, alternate: null };
+        row.__reactFiber$fixture = host;
+        return host;
+      };
+      attach('single-reset-valid', {
+        bucket: { window: 'daily', displayName: 'Standard', description: 'Daily', resetTime: { seconds: 1796000000, nanos: 0 } },
+        title: 'Standard',
+        detail: undefined
+      });
+      attach('single-reset-displayname-collision', {
+        bucket: { window: 'custom', displayName: 'Resets in 1h' },
+        title: 'Team Pool',
+        detail: 'Resets in 1h'
+      });
+      attach('single-compound-displayname-collision', {
+        bucket: { window: 'custom', displayName: 'Custom, resets in 5h' },
+        title: 'Team Pool',
+        detail: 'Custom, resets in 5h'
+      });
+      attach('single-compound-with-reset', {
+        bucket: { window: 'custom', displayName: 'Custom', description: 'Custom window', resetTime: { seconds: 1796000000, nanos: 0 } },
+        title: 'Team Pool',
+        detail: 'Custom'
+      });
+      initialFiber = attach('row-commit-recheck', {
+        bucket: { window: 'daily', displayName: 'Daily' },
+        title: 'Daily limit',
+        detail: undefined
+      });
+    }
+  });
+
+  const text = id => document.getElementById(id).textContent;
+  assert.equal(window.__REACT_DEVTOOLS_GLOBAL_HOOK__, undefined);
+  assert.equal(text('reset-valid-detail'), '1 小时后重置');
+  assert.equal(text('reset-collision-detail'), 'Resets in 1h');
+  assert.equal(text('compound-collision-detail'), 'Custom, resets in 5h');
+  assert.equal(text('compound-valid-detail'), 'Custom，5 小时后重置');
+  assert.equal(text('commit-recheck-title'), '每日限额');
+
+  const rootB = { tag: 3, stateNode };
+  const ownerB = {
+    memoizedProps: {
+      bucket: { window: 'custom', displayName: 'Daily limit' },
+      title: 'Daily limit',
+      detail: undefined
+    },
+    return: rootB
+  };
+  initialFiber.alternate = {
+    stateNode: initialFiber.stateNode,
+    memoizedProps: {},
+    return: ownerB,
+    alternate: initialFiber
+  };
+  stateNode.current = rootB;
+  await settle(window);
+  assert.equal(text('commit-recheck-title'), 'Daily limit');
+
+  const rootC = { tag: 3, stateNode };
+  initialFiber.return = {
+    memoizedProps: {
+      bucket: { window: 'daily', displayName: 'Daily' },
+      title: 'Daily limit',
+      detail: undefined
+    },
+    return: rootC
+  };
+  stateNode.current = rootC;
+  await settle(window);
+  assert.equal(text('commit-recheck-title'), '每日限额');
 });
 
 test('App 2.37.0 translates genuine loading Resolving link… mentions without .context-scope-mention and reverts on resolve', async t => {
@@ -3648,5 +3843,126 @@ test('2.38.0 Plus Approved Sites page, shared notice, /feedback toasts and crede
   document.querySelector('[data-testid="user-input-step"]').append(get('shared-notice'));
   await settle(window);
   assert.equal(get('shared-notice').textContent, 'Opened from Settings → General → Permissions — edits here update the single shared list.');
+});
+
+test('App 2.38.0 penetrates outer [data-markdown-root] for verified suggestion cards while protecting markdown prose and user steps', async t => {
+  const descSource = 'Read, draft, and edit docs.';
+  const descExpected = officialPluginDescriptions[descSource].translation;
+  const signInPrompt = 'Sign in to finish setting up this plugin.';
+  const disabledPrompt = 'Disabled. Open the plugin page to finish setup.';
+  const canonical = { id: 'antigravity-plugins-official/plugin/gdocs', marketplace: 'antigravity-plugins-official' };
+
+  const makeMarkdownCard = (id, name, desc, actionHtml = '', badgeHtml = '') => `
+    <div id="wrap-${id}" data-testid="plugin-suggestion-card" class="my-2 max-w-md rounded-xl border border-border">
+      <div data-testid="customization-card" data-card-name="${name}">
+        <div class="flex-1 min-w-0 flex flex-col gap-0.5 pr-4">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <div class="font-medium text-foreground truncate">
+              <a id="open-${id}" href="#plugin" aria-label="Open ${name}">${name}</a>
+            </div>
+            ${badgeHtml}
+          </div>
+          <div id="${id}" class="text-sm text-muted-foreground truncate">${desc}</div>
+        </div>
+        <div class="relative z-10 flex-shrink-0 flex items-center">${actionHtml}</div>
+      </div>
+    </div>`;
+
+  const frames = translationFrames();
+  const { document, window } = await fixture(t, `
+    <div data-testid="agent-message">
+      <div id="md-root" data-markdown-root="" class="text-base leading-relaxed flex flex-col">
+        <p id="md-prose-desc">${descSource}</p>
+        <p id="md-prose-fake" class="text-sm text-muted-foreground truncate">${descSource}</p>
+        <p id="md-prose-signin">${signInPrompt}</p>
+        <span id="md-prose-badge" class="pointer-events-none">${signInPrompt}</span>
+        ${makeMarkdownCard('md-official-gdocs', 'Google Docs', descSource,
+          `<button id="md-add-btn" type="button" aria-label="Add Google Docs">Add</button>`,
+          `<span id="md-local-badge" class="rounded-full">Local only</span>`)}
+        ${makeMarkdownCard('md-third-party-gdocs', 'Google Docs', descSource)}
+        ${makeMarkdownCard('md-missing-origin-gdocs', 'Google Docs', descSource)}
+        ${makeMarkdownCard('md-signin-card', 'Settings', signInPrompt,
+          `<span id="md-signin-badge" class="pointer-events-none" title="${signInPrompt}">Sign in needed</span>`)}
+        ${makeMarkdownCard('md-disabled-card', 'Settings', disabledPrompt,
+          `<span id="md-disabled-badge" class="pointer-events-none" title="${disabledPrompt}">Disabled</span>`)}
+        ${makeMarkdownCard('md-blocked-card', 'Settings', signInPrompt,
+          `<span id="md-blocked-badge" class="pointer-events-none" title="${signInPrompt}">Blocked</span>`)}
+        <div data-testid="plugin-card-fallback" id="md-fallback">Suggested plugin: <a href="customization://test/foo"><code>test/foo</code></a></div>
+      </div>
+    </div>
+    <div data-testid="user-input-step">
+      <div data-markdown-root="">
+        ${makeMarkdownCard('user-step-gdocs', 'Google Docs', descSource,
+          `<span id="user-step-badge" class="pointer-events-none" title="${signInPrompt}">Sign in needed</span>`)}
+      </div>
+    </div>`, {
+    ...frames,
+    pluginDescriptions: true,
+    beforeStart(doc) {
+      frames.beforeStart(doc);
+      const makeRoot = () => {
+        const root = { tag: 3 };
+        root.stateNode = { current: root };
+        return root;
+      };
+      const attachSuggestionFiber = (descId, o3Props) => {
+        const el = doc.getElementById(descId);
+        const card = el.closest('[data-testid="customization-card"]');
+        const wrap = el.closest('[data-testid="plugin-suggestion-card"]');
+        const root = makeRoot();
+        const wrapFiber = { stateNode: wrap, return: root };
+        const owner = {
+          memoizedProps: { name: card.getAttribute('data-card-name'), description: el.textContent, ...o3Props },
+          return: wrapFiber
+        };
+        el.__reactFiber$fixture = {
+          stateNode: el,
+          memoizedProps: { children: { props: { text: el.textContent } } },
+          return: { stateNode: el.parentElement, return: { stateNode: card, return: owner } }
+        };
+      };
+      const pluginRoute = '/customizations/plugins/$pluginId';
+      attachSuggestionFiber('md-official-gdocs', { to: pluginRoute, search: canonical });
+      attachSuggestionFiber('md-third-party-gdocs', { to: pluginRoute, search: { ...canonical, marketplace: 'third-party' } });
+      attachSuggestionFiber('md-missing-origin-gdocs', { to: pluginRoute, search: undefined });
+      attachSuggestionFiber('user-step-gdocs', { to: pluginRoute, search: canonical });
+    }
+  });
+
+  const get = id => document.getElementById(id);
+  assert.equal(get('md-official-gdocs').textContent, descExpected);
+  assert.equal(get('open-md-official-gdocs').textContent, 'Google Docs');
+  assert.equal(get('open-md-official-gdocs').getAttribute('aria-label'), '打开 Google Docs');
+  assert.equal(get('md-local-badge').textContent, '仅限本地');
+  assert.equal(get('md-add-btn').textContent, '添加');
+  assert.equal(get('md-add-btn').getAttribute('aria-label'), '添加 Google Docs');
+  assert.equal(get('md-fallback').firstChild.nodeValue.trim(), '推荐插件：');
+  assert.equal(get('md-fallback').querySelector('code').textContent, 'test/foo');
+
+  assert.equal(get('md-third-party-gdocs').textContent, descSource);
+  assert.equal(get('md-missing-origin-gdocs').textContent, descSource);
+  assert.equal(get('md-prose-desc').textContent, descSource);
+  assert.equal(get('md-prose-fake').textContent, descSource);
+  assert.equal(get('md-prose-signin').textContent, signInPrompt);
+  assert.equal(get('md-prose-badge').textContent, signInPrompt);
+  assert.equal(get('user-step-gdocs').textContent, descSource);
+  assert.equal(get('user-step-badge').textContent, 'Sign in needed');
+  assert.equal(get('open-user-step-gdocs').getAttribute('aria-label'), 'Open Google Docs');
+
+  assert.equal(get('md-signin-badge').textContent, '需要登录');
+  assert.equal(get('md-signin-badge').getAttribute('title'), '登录以完成此插件的设置。');
+  assert.equal(get('md-signin-card').textContent, '登录以完成此插件的设置。');
+  assert.equal(get('md-disabled-badge').textContent, '已禁用');
+  assert.equal(get('md-disabled-badge').getAttribute('title'), '已禁用。请打开插件页面以完成配置。');
+  assert.equal(get('md-disabled-card').textContent, '已禁用。请打开插件页面以完成配置。');
+  assert.equal(get('md-blocked-badge').textContent, '已受阻');
+  assert.equal(get('md-blocked-badge').getAttribute('title'), signInPrompt);
+  assert.equal(get('md-blocked-card').textContent, signInPrompt);
+
+  get('md-signin-badge').firstChild.data = 'Blocked';
+  await frames.waitForTranslation(window);
+  assert.equal(get('md-signin-badge').textContent, '已受阻');
+  assert.equal(get('md-signin-badge').getAttribute('title'), signInPrompt);
+  assert.equal(get('md-signin-card').textContent, signInPrompt);
 });
 

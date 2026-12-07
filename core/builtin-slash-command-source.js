@@ -5,7 +5,10 @@
  * @param {Record<string, {source: string, translation: string}>} descriptions 内置斜杠命令描述词典
  */
 function installBuiltinSlashDescriptionSourceCheck(descriptions) {
-  if (window.location.protocol !== 'https:' || window.location.hostname !== '127.0.0.1') return;
+  const protocol = window.location && window.location.protocol;
+  const hostname = window.location && window.location.hostname;
+  const isLocalHost = hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]';
+  if (protocol !== 'vscode-webview:' && !((protocol === 'https:' || protocol === 'http:') && isLocalHost)) return;
 
   const observedProps = typeof WeakMap === 'function' ? new WeakMap() : null;
   const observedDevtoolsHooks = typeof WeakSet === 'function' ? new WeakSet() : null;

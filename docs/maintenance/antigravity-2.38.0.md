@@ -26,3 +26,17 @@
   - 原包备份 `app.asar.bak` SHA-256：`2c503f76478789fdb3eb6d50fbcaa679ce3ad953fe7ac2c08a93d368981ef192`
   - 补丁安装后 `app.asar` SHA-256：`03ac410f163ea78bdbc592585a1838eed93155ae9b86be39595ddb862b44a449`（重复安装字节完全一致，执行 `restore` 后字节级还原为官方原包）。
 - **未覆盖 / 待确认事项**：真实登录态下涉及外部账号条件的页面（Voice Call 评价表单、Cloud Automation 续期、第三方 OAuth 登录、`Approved Sites` 页内交互）以及关闭并重启本机桌面端窗口后的全屏目测仍需后续实际操作时复核。
+
+## Plus v3.7.1 修订记录（同步 `v3.3.70` 语音选择器与 `2.38.0` / VS Code `1.14.0` 三项修复）
+
+2026-12-07 对照本机 `2.38.0` 官方前端缓存与上游 `v3.3.70` 最终提交，完成 Plus `v3.7.1` 校准发布：
+
+- **合入上游 `v3.3.70` 语音选择器（`42fe0b9`）**：
+  - 在 `core/i18n-runtime.js` 补入 `voicePickerLabels`、`voice-picker-name` 保护、`voice-picker-use` 后置音色名保护及分页/方向按钮 `aria-label` 规则，同步将原本存在于全局词库的 `"Previous voice"` / `"Next voice"` 收归至 `[data-testid="voice-picker"]` 作用域，并在 `app-2.38.0-ui.json` 补齐保留项说明。
+- **同步落地 PR #37（`d6f032d`）全部 3 项 `2.38.0` & VS Code `1.14.0` 关键修复与 O(1) 热路径门禁**：
+  - **配额重置时间来源校验与普通环境热更新闭环**：[model-quota-source.js](../../core/model-quota-source.js) 增加 `bucket.description` 与有效 `resetTime` 校验（`reset` / `reset-suffix`），并在 `FiberRootNode.current` 挂接无侵入式提交钩子与面板 Mutation 联动，不依赖 Chrome DevTools 扩展即可在 DOM 文本不变时自动恢复服务端同名限额。
+  - **Markdown 容器外包的消息推荐卡穿透**：放行包裹在 `[data-testid="plugin-suggestion-card"]` 外层的 `[data-markdown-root]`（同时严守普通 Markdown 正文、用户输入区、卡片内嵌 Markdown 与 `Blocked` 动态原因隔离），补全 2.38.0 `Local only` / `Remote only` 徽标与 `restoreProtectedSubtree` 主动校验。
+  - **VS Code Webview 完整来源检查注入**：[vscode-patch.js](../../core/vscode-patch.js) 的 `getI18nBundleScript()` 接入内置斜杠、官方插件描述与配额来源校验，三大 `*-source.js` 统一放行 `http://127.0.0.1` / `localhost` / `[::1]` 与 `vscode-webview:` 来源，并更新历史配额测试夹具字段以对齐 2.38.0 `swa` 真源数据结构。
+- **验证基线（最终编辑前与文档一致后分别验证）**：
+  - `npm run build:dict`：**5,329** 条精确词条与 **450** 组级联正则；
+  - `npm test`：**15 套自动化测试**（含 `test-user-content.js` **103/103**、`test-regressions.js` **37/37**、`test-vscode-patch.js` 扩展包及 Webview `i18n-bundle.js` 全pass、`test-asar-lifecycle.js` **141/141**、`verify.js` **205/205**）及 **45/45 静态一致性审计**全部通过；`node tools/ui-inventory.js` 8 个版本清单全部 `ok: true`。

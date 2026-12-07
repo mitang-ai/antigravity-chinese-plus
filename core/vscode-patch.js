@@ -178,15 +178,27 @@ function getVsCodeFullMap() {
  */
 function getI18nBundleScript() {
   const dictPath = path.join(__dirname, '..', 'dict', 'zh-CN.json');
+  const pluginDescPath = path.join(__dirname, '..', 'dict', 'scoped', 'official-plugin-descriptions.json');
+  const slashDescPath = path.join(__dirname, '..', 'dict', 'scoped', 'builtin-slash-descriptions.json');
   const runtimePath = path.join(__dirname, 'i18n-runtime.js');
+  const { installOfficialPluginDescriptionSourceCheck } = require('./official-plugin-description-source');
+  const { installBuiltinSlashDescriptionSourceCheck } = require('./builtin-slash-command-source');
+  const { installModelQuotaSourceCheck } = require('./model-quota-source');
 
   const dictContent = fs.existsSync(dictPath) ? fs.readFileSync(dictPath, 'utf-8') : '{}';
+  const pluginDescriptions = fs.existsSync(pluginDescPath) ? fs.readFileSync(pluginDescPath, 'utf-8') : '{}';
+  const slashDescriptions = fs.existsSync(slashDescPath) ? fs.readFileSync(slashDescPath, 'utf-8') : '{}';
   const runtimeContent = fs.existsSync(runtimePath) ? fs.readFileSync(runtimePath, 'utf-8') : '';
 
   return `// --- Antigravity VS Code Webview i18n Bundle ---
 (function() {
   try {
     window.__AGY_I18N_DATA__ = ${dictContent.trim()};
+    window.__AGY_I18N_DATA__.officialPluginDescriptions = ${pluginDescriptions.trim()};
+    window.__AGY_I18N_DATA__.builtinSlashDescriptions = ${slashDescriptions.trim()};
+    (${installOfficialPluginDescriptionSourceCheck})(window.__AGY_I18N_DATA__.officialPluginDescriptions);
+    (${installBuiltinSlashDescriptionSourceCheck})(window.__AGY_I18N_DATA__.builtinSlashDescriptions);
+    (${installModelQuotaSourceCheck})();
     ${runtimeContent}
   } catch(e) {
     console.error('[AGY-i18n] Runtime Injection Error:', e);
