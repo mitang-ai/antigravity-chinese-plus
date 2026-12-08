@@ -33,12 +33,13 @@ description: 检查 Antigravity 汉化状态、打开中文汉化守护驾驶舱
 4. **上游 PR 零缺陷清关纪律（绝对禁止提垃圾/半成品 PR）**：
    - 仅保持 Fork `main` 与上游同步；在上游已有未合并 PR 待审期间，绝不连续叠开交叉 PR，优先在 Plus 仓库落地并发布。
    - 提任何上游 PR 前必须执行 `npm run pr:check -- --repo <fork-dir>`（`tools/pr-preflight.js`）全部通过，并逐项核验：官方原版实包 DOM/Fiber 源码实证、无 DevTools 生产环境实效、VS Code Webview 同步检查、同文正反例双断言、确定性 `translationFrames()` 防竞态、跨平台全量 `npm test` 绿灯。
-   - **本机应用新版提醒**：`node cli.js sync-guardian` 仅同步外置运行时与插件；若当前桌面端已处于已汉化状态且正在运行，还必须以 `AGY_NO_KILL=1 ANTIGRAVITY_AGENT=1` 执行一次受保护预构建生成 `app.asar.staged`，用户重启后方能真正切到最新词库版本！
+   - **收尾核查信箱与 CI**：每次推送发布或 PR 修订后，核查 GitHub Notifications 与 GitHub Actions 全矩阵 CI 状态，避免跨平台定时竞态或漏看审阅反馈。
 
 ## 3. 本地运维与验收命令
 
 - `node cli.js status`：检查桌面客户端、`app.asar.staged` 指纹与实时缓存状态。
-- `node cli.js sync-guardian`：同步本地词库与引擎至持久化外置运行中心并刷新全局插件（禁止强杀正在运行的 `Antigravity.exe`）。
+- `node cli.js sync-guardian`：同步本地词库与引擎至外置运行中心、刷新全局插件并同步更新桌面「Antigravity 中文自愈版」快捷方式。
+- **本机无损预构建新版补丁（客户端运行中必跑）**：设置 `ANTIGRAVITY_AGENT=1` 与 `AGY_NO_KILL=1` 后执行 `node cli.js install`，生成带最新 `plusVersion` 的 `app.asar.staged`，并拆包检查 `dist/preload.js` 是否已含新版关键译文；用户退出并双击桌面「Antigravity 中文自愈版」即可自动原子替换生效。
 - `node cli.js create-shortcut`：在桌面创建「Antigravity 中文自愈版」启动入口。
 - `npm run build:dict`：编译分层词库并执行质量门禁。
 - `npm test` 与 `npm run audit`：全部修改完成后再统一执行全量回归与一致性门禁验证。
