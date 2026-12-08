@@ -18,11 +18,25 @@ description: 检查 Antigravity 汉化状态、打开中文汉化守护驾驶舱
 - **在线检测与一键更新**：联网检测 `mitang-ai/antigravity-chinese-plus` 最新 Release，支持可选加速镜像，一键下载更新并自动弹出重启请求框。
 - **优雅重启切换**：用户确认重启后安全请求主窗口退出并在 0.5 秒内完成原子替换后重开中文客户端。
 
-## 2. 本地维护与诊断
+## 2. 高效版本适配流水线（2 条命令定位全量增量）
 
-定位 `antigravity-chinese-plus` 仓库后可执行：
+定位 `antigravity-chinese-plus` 仓库后，面对客户端新版更新或上游同步，按以下极简高质流水线执行（禁止通读 13MB 压缩 bundle 或手工拼复杂 `gh` 命令）：
+
+1. **一键状态雷达**：
+   - `npm run radar`（`tools/sync-radar.js`）：一次获取本机 `Antigravity.exe` 版本与补丁指纹、Guardian 版本、上游最新提交/Tag、Fork `main` 同步差与开放 PR 审阅/CI 状态。
+2. **一键版本增量差集**：
+   - `npm run diff:release -- --dump-new <scratch>/bundle-new.js --out <scratch>/diff.json`（`tools/release-diff.js`）：自动从 `Cache_Data` 解压最近两代主 bundle，只输出新增 `data-testid`、未译/半译 UI 文案与高风险边界预警（自动滤除 Tailwind CSS 类名与已覆盖旧词）。
+3. **边界与反半译规则**：
+   - 短词/通用词优先走作用域限制或动态来源校验，严禁污染用户正文、代码块与后端透传文案；
+   - 整句模板正则（如 `In 1 hour`、`Waking in 1 hour.`）必须置于通用局部词尾规则之前，避免半英半中残片；
+   - 为新版补齐哈希绑定实包清单 `test/fixtures/app-<ver>-ui.json` 并用 `npm run audit:ui -- --bundle <scratch>/bundle-new.js` 双验。
+4. **上游 PR 精品纪律（单发零冲突）**：
+   - 仅保持 Fork `main` 与上游同步；在上游已有未合并 PR 待审期间，绝不连续叠开交叉 PR，优先在 Plus 仓库落地并发布，待上游队列清空后再决定是否整理单发高命中率 PR。
+
+## 3. 本地运维与验收命令
+
 - `node cli.js status`：检查桌面客户端、`app.asar.staged` 指纹与实时缓存状态。
-- `node cli.js sync-guardian`：同步本地词库与引擎至持久化外置运行中心并安装启用插件。
+- `node cli.js sync-guardian`：同步本地词库与引擎至持久化外置运行中心并刷新全局插件（禁止强杀正在运行的 `Antigravity.exe`）。
 - `node cli.js create-shortcut`：在桌面创建「Antigravity 中文自愈版」启动入口。
-- `npm run audit:ui -- --bundle <官方前端-main.js>`：核对实包组件清单与文案映射。
-- `npm test` 与 `npm run audit`：全量回归与一致性门禁验证。
+- `npm run build:dict`：编译分层词库并执行质量门禁。
+- `npm test` 与 `npm run audit`：全部修改完成后再统一执行全量回归与一致性门禁验证。

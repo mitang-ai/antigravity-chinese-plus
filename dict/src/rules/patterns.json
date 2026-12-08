@@ -1,5 +1,153 @@
 [
   {
+    "regex": "^In (\\d+) hours?$",
+    "replacement": "$1 小时后"
+  },
+  {
+    "regex": "^Waking in (\\d+) hours?\\.?$",
+    "replacement": "将在 $1 小时后唤醒。"
+  },
+  {
+    "regex": "^Until Tomorrow, (\\d{1,2}:\\d{2})\\s*AM\\.?$",
+    "replacement": "休眠至明天 上午 $1。"
+  },
+  {
+    "regex": "^Until Tomorrow, (\\d{1,2}:\\d{2})\\s*PM\\.?$",
+    "replacement": "休眠至明天 下午 $1。"
+  },
+  {
+    "regex": "^Until Mon (\\d{1,2}:\\d{2})\\s*AM\\.?$",
+    "replacement": "休眠至周一 上午 $1。"
+  },
+  {
+    "regex": "^Until Mon (\\d{1,2}:\\d{2})\\s*PM\\.?$",
+    "replacement": "休眠至周一 下午 $1。"
+  },
+  {
+    "regex": "^Your quota for (.+?) will reset on (.+?)\\. Switch to another available model to continue\\.$",
+    "replacement": "您的 $1 额度将于 $2 重置。请切换至其他可用模型以继续。"
+  },
+  {
+    "regex": "^Your quota for this model will reset on (.+?)\\. Switch to another available model to continue\\.$",
+    "replacement": "此模型的额度将于 $1 重置。请切换至其他可用模型以继续。"
+  },
+  {
+    "regex": "^Your quota for (.+?) has been reached\\. Switch to another available model to continue\\.$",
+    "replacement": "您的 $1 额度已用尽。请切换至其他可用模型以继续。"
+  },
+  {
+    "regex": "^You need at least (\\d[\\d,]*) AI Credits to send messages\\. To continue using (.+?) now, purchase more AI Credits\\.$",
+    "replacement": "至少需要 $1 AI 积分才能发送消息。若要立即继续使用 $2，请购买更多 AI 积分。"
+  },
+  {
+    "regex": "^You need more AI Credits to send messages\\. To continue using (.+?) now, purchase more AI Credits\\.$",
+    "replacement": "您需要更多 AI 积分才能发送消息。若要立即继续使用 $1，请购买更多 AI 积分。"
+  },
+  {
+    "regex": "^(\\d+) earlier updates?$",
+    "replacement": "$1 条早期更新"
+  },
+  {
+    "regex": "^Expand (\\d+) earlier updates?$",
+    "replacement": "展开 $1 条早期更新"
+  },
+  {
+    "regex": "^Expand (\\d+) status updates?$",
+    "replacement": "展开 $1 条状态更新"
+  },
+  {
+    "regex": "^Collapse (\\d+) status updates?$",
+    "replacement": "收起 $1 条状态更新"
+  },
+  {
+    "regex": "^(\\d+) computer steps?$",
+    "replacement": "$1 个电脑操作步骤"
+  },
+  {
+    "regex": "^(\\d+) new agents? available$",
+    "replacement": "有 $1 个新智能体可用"
+  },
+  {
+    "regex": "^(\\d+) new team agents? available$",
+    "replacement": "有 $1 个新团队智能体可用"
+  },
+  {
+    "regex": "^Added (\\d+) team agents? to sidebar$",
+    "replacement": "已将 $1 个团队智能体添加到侧边栏"
+  },
+  {
+    "regex": "^Hidden (\\d+) team agents? from sidebar$",
+    "replacement": "已从侧边栏隐藏 $1 个团队智能体"
+  },
+  {
+    "regex": "^(\\d+) linked items?$",
+    "replacement": "$1 个关联项"
+  },
+  {
+    "regex": "^Show (\\d+) more linked artifacts?$",
+    "replacement": "再显示 $1 个关联产物"
+  },
+  {
+    "regex": "^(\\d+) more linked artifacts?$",
+    "replacement": "另有 $1 个关联产物"
+  },
+  {
+    "regex": "^(\\d+)% of the context window used$",
+    "replacement": "已使用 $1% 的上下文窗口"
+  },
+  {
+    "regex": "^(\\d+)% full, compacted since the last response$",
+    "replacement": "已占用 $1%（自上次回复后已压缩）"
+  },
+  {
+    "regex": "^(\\d+)% full$",
+    "replacement": "已占用 $1%"
+  },
+  {
+    "regex": "^(\\d+)% complete$",
+    "replacement": "已完成 $1%"
+  },
+  {
+    "regex": "^Always open (.+?) links without asking$",
+    "replacement": "始终直接打开 $1 链接，不再询问"
+  },
+  {
+    "regex": "^Yes, allow downloads from (.+?) for this run$",
+    "replacement": "是，允许本次运行从 $1 下载"
+  },
+  {
+    "regex": "^Yes, allow downloads from (.+?) in this conversation$",
+    "replacement": "是，允许此会话从 $1 下载"
+  },
+  {
+    "regex": "^Yes, always allow downloads from (.+?)$",
+    "replacement": "是，始终允许从 $1 下载"
+  },
+  {
+    "regex": "^Yes, save rule for '(.+?)' in this conversation$",
+    "replacement": "是，在本会话中保存对“$1”的允许规则"
+  },
+  {
+    "regex": "^Yes, and always allow '(.+?)' in this conversation$",
+    "replacement": "是，并在本会话中始终允许“$1”"
+  },
+  {
+    "regex": "^Yes, save rule for '(.+?)' globally$",
+    "replacement": "是，全局保存对“$1”的允许规则"
+  },
+  {
+    "regex": "^Yes, and always allow '(.+?)'$",
+    "replacement": "是，并始终允许“$1”"
+  },
+  {
+    "regex": "^Yes, allow (?!downloads from\\b|reading\\b|writing\\b|running\\b|using\\b|access to\\b|executing\\b|read access\\b|write access\\b|browser downloads\\b)(.+?) in this conversation$",
+    "replacement": "是，在本会话中允许 $1"
+  },
+  {
+    "regex": "^Yes, always allow (?!downloads from\\b|reading\\b|writing\\b|running\\b|using\\b|access to\\b|executing\\b|read access\\b|write access\\b|browser downloads\\b)(.+?)$",
+    "replacement": "是，始终允许 $1"
+  },
+  {
     "regex": "^Select Sidebar Item ([1-9])$",
     "replacement": "选择侧栏第 $1 项"
   },

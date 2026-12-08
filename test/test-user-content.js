@@ -3966,3 +3966,58 @@ test('App 2.38.0 penetrates outer [data-markdown-root] for verified suggestion c
   assert.equal(get('md-signin-card').textContent, signInPrompt);
 });
 
+test('App 2.39.0 localizes plan selection, Computer Live, snooze presets without half-translation, and preserves user prose', async t => {
+  const { document } = await fixture(t, `
+    <div data-testid="select-plan-screen">
+      <h1 id="p-title">Select plan</h1>
+      <div id="p-sso">Use enterprise SSO</div>
+      <div id="p-brand">Gemini Enterprise</div>
+    </div>
+    <div data-testid="computer-live-pane">
+      <div id="c-starting">Starting computer view…</div>
+      <div id="c-locked">Screen is locked</div>
+      <div id="c-steps">3 computer steps</div>
+    </div>
+    <div data-testid="conversation-snooze-menu">
+      <span id="s-1h">In 1 hour</span>
+      <span id="s-3h">In 3 hours</span>
+      <span id="s-mon">Mon 9:00 AM</span>
+      <span id="s-wake">Waking in 1 hour.</span>
+      <span id="s-until">Until Tomorrow, 9:00 AM.</span>
+    </div>
+    <div data-testid="quota-banner">
+      <div id="q-reset">Your quota for Gemini 2.5 Pro will reset on 2026-12-08 10:00. Switch to another available model to continue.</div>
+      <div id="q-credits">You need at least 50 AI Credits to send messages. To continue using Gemini 2.5 Pro now, purchase more AI Credits.</div>
+    </div>
+    <div data-testid="review-banner">
+      <span id="r-skill">Review skill before installing</span>
+      <span id="r-plugin">Review plugin before installing</span>
+    </div>
+    <div data-testid="agent-message">
+      <div data-markdown-root="">
+        <p id="u-snooze">In 1 hour</p>
+        <p id="u-plan">Select plan</p>
+      </div>
+    </div>`);
+
+  const text = id => document.getElementById(id).textContent;
+  assert.equal(text('p-title'), '选择方案');
+  assert.equal(text('p-sso'), '使用企业 SSO 登录');
+  assert.equal(text('p-brand'), 'Gemini Enterprise');
+  assert.equal(text('c-starting'), '正在启动电脑视图…');
+  assert.equal(text('c-locked'), '屏幕已锁定');
+  assert.equal(text('c-steps'), '3 个电脑操作步骤');
+  assert.equal(text('s-1h'), '1 小时后');
+  assert.equal(text('s-3h'), '3 小时后');
+  assert.equal(text('s-mon'), '周一 上午 9:00');
+  assert.equal(text('s-wake'), '将在 1 小时后唤醒。');
+  assert.equal(text('s-until'), '休眠至明天 上午 9:00。');
+  assert.equal(text('q-reset'), '您的 Gemini 2.5 Pro 额度将于 2026-12-08 10:00 重置。请切换至其他可用模型以继续。');
+  assert.equal(text('q-credits'), '至少需要 50 AI 积分才能发送消息。若要立即继续使用 Gemini 2.5 Pro，请购买更多 AI 积分。');
+  assert.equal(text('r-skill'), '安装前审查技能');
+  assert.equal(text('r-plugin'), '安装前审查插件');
+  assert.equal(text('u-snooze'), 'In 1 hour');
+  assert.equal(text('u-plan'), 'Select plan');
+});
+
+

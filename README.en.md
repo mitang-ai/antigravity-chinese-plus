@@ -2,12 +2,12 @@
 
 # Google Antigravity Chinese Plus (Simplified Chinese Localization & Live Translator)
 
-**Targets Antigravity App 2.38.0 & VS Code Extension 1.14.0 · Full UI Dictionary · `/` Slash Command Translations · Built-in Free Google Live Detail Translator**
+**Targets Antigravity App 2.39.0 & VS Code Extension 1.14.0 · Full UI Dictionary · `/` Slash Command Translations · Built-in Free Google Live Detail Translator**
 
 <p>
   <a href="https://github.com/mitang-ai/antigravity-chinese-plus/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mitang-ai/antigravity-chinese-plus/ci.yml?branch=main&amp;label=CI&amp;logo=github" alt="CI Status"></a>
-  <img src="https://img.shields.io/badge/Version-v3.7.1-2563eb" alt="Version v3.7.1">
-  <img src="https://img.shields.io/badge/Antigravity_App-2.38.0-10b981" alt="Targets Antigravity 2.38.0">
+  <img src="https://img.shields.io/badge/Version-v3.8.0-2563eb" alt="Version v3.8.0">
+  <img src="https://img.shields.io/badge/Antigravity_App-2.39.0-10b981" alt="Targets Antigravity 2.39.0">
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-475569" alt="Supported Platforms">
   <img src="https://img.shields.io/badge/Node.js-%3E%3D18-16a34a?logo=node.js" alt="Requires Node.js 18+">
   <img src="https://img.shields.io/badge/Tests-15_Suites%20%7C%2045_Audits-0d9488" alt="15 Test Suites and 45 Audit Checks">
@@ -24,7 +24,7 @@
 
 </div>
 
-Google Antigravity currently ships without an official Simplified Chinese UI, and marketplace extension details along with built-in slash command descriptions are largely delivered dynamically. This open-source, source-only localization toolkit patches your local desktop client and VS Code extension while keeping a verified pristine backup — combining **5,329 exact UI entries**, **450 pattern rules**, **`/` slash command descriptions**, and a built-in **free Google live translator** with persistent local caching.
+Google Antigravity currently ships without an official Simplified Chinese UI, and marketplace extension details along with built-in slash command descriptions are largely delivered dynamically. This open-source, source-only localization toolkit patches your local desktop client and VS Code extension while keeping a verified pristine backup — combining **5,715 exact UI entries**, **487 pattern rules**, **`/` slash command descriptions**, and a built-in **free Google live translator** with persistent local caching.
 
 > **Source-Only & Privacy-First**: This repository distributes scripts and dictionaries only — never proprietary binaries (`app.asar`), and never collects or transmits user chat messages, credentials, or source code.
 
@@ -44,7 +44,7 @@ Google Antigravity currently ships without an official Simplified Chinese UI, an
 
 | Surface | Mechanism | Scope & Guardrails |
 | --- | --- | --- |
-| Settings, sidebar, permissions, Swarm UI, onboarding | Static dictionary + pattern rules | 5,329 exact entries & 450 regex patterns |
+| Settings, sidebar, permissions, Swarm UI, onboarding | Static dictionary + pattern rules | 5,715 exact entries & 487 regex patterns |
 | `/` slash command popup & built-in skills | Static dict + live fallback | Translates descriptions only; command names, `dir="rtl"` paths & React payloads stay intact |
 | Native menus, tray, disconnected & device dialogs | Electron main-process patches | Covers `menu`, `ipcHandlers`, `disconnectedPage`, `deviceChooser`, `signInCallback` |
 | Plugin/skill detail pages & Markdown READMEs | Free Google Translate + local cache | Protects `<pre>` and inline `<code>`; adaptive bottom-right bar with one-click Original toggle |

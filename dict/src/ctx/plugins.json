@@ -636,5 +636,11 @@
   "Disconnect account": "断开账号连接",
   "If your server requires an OAuth redirect URI, register:": "如果服务器要求 OAuth 重定向 URI，请注册以下地址：",
   "Copy OAuth redirect URI": "复制 OAuth 重定向 URI",
-  "Suggested plugin:": "推荐插件："
+  "Suggested plugin:": "推荐插件：",
+  "Review skill before installing": "安装前审查技能",
+  "Review plugin before installing": "安装前审查插件",
+  "Enter your server hostname to continue to OAuth sign-in.": "输入您的服务器主机名以继续 OAuth 登录。",
+  "Enter your server URL to continue to OAuth sign-in.": "输入您的服务器 URL 以继续 OAuth 登录。",
+  "Managed by an automation": "由自动化任务管理",
+  "Managed by a plugin": "由插件管理"
 }
