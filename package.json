@@ -32,6 +32,7 @@
     "scan:drift": "node tools/drift-detector.js",
     "radar": "node tools/sync-radar.js",
     "diff:release": "node tools/release-diff.js",
+    "pr:check": "node tools/pr-preflight.js",
     "status": "node cli.js status",
     "status:vscode": "node cli.js status:vscode",
     "install-patch": "node cli.js install",

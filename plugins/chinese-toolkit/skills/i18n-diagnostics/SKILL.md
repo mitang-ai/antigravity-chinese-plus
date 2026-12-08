@@ -30,8 +30,10 @@ description: 检查 Antigravity 汉化状态、打开中文汉化守护驾驶舱
    - 短词/通用词优先走作用域限制或动态来源校验，严禁污染用户正文、代码块与后端透传文案；
    - 整句模板正则（如 `In 1 hour`、`Waking in 1 hour.`）必须置于通用局部词尾规则之前，避免半英半中残片；
    - 为新版补齐哈希绑定实包清单 `test/fixtures/app-<ver>-ui.json` 并用 `npm run audit:ui -- --bundle <scratch>/bundle-new.js` 双验。
-4. **上游 PR 精品纪律（单发零冲突）**：
-   - 仅保持 Fork `main` 与上游同步；在上游已有未合并 PR 待审期间，绝不连续叠开交叉 PR，优先在 Plus 仓库落地并发布，待上游队列清空后再决定是否整理单发高命中率 PR。
+4. **上游 PR 零缺陷清关纪律（绝对禁止提垃圾/半成品 PR）**：
+   - 仅保持 Fork `main` 与上游同步；在上游已有未合并 PR 待审期间，绝不连续叠开交叉 PR，优先在 Plus 仓库落地并发布。
+   - 提任何上游 PR 前必须执行 `npm run pr:check -- --repo <fork-dir>`（`tools/pr-preflight.js`）全部通过，并逐项核验：官方原版实包 DOM/Fiber 源码实证、无 DevTools 生产环境实效、VS Code Webview 同步检查、同文正反例双断言、确定性 `translationFrames()` 防竞态、跨平台全量 `npm test` 绿灯。
+   - **本机应用新版提醒**：`node cli.js sync-guardian` 仅同步外置运行时与插件；若当前桌面端已处于已汉化状态且正在运行，还必须以 `AGY_NO_KILL=1 ANTIGRAVITY_AGENT=1` 执行一次受保护预构建生成 `app.asar.staged`，用户重启后方能真正切到最新词库版本！
 
 ## 3. 本地运维与验收命令
 

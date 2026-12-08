@@ -1575,14 +1575,16 @@ test('MutationObserver protects deeply added content while continuing to transla
 });
 
 test('MutationObserver characterData updates cannot bypass a content ancestor', async t => {
+  const frames = translationFrames();
   const { window, document } = await fixture(t, `
     <div data-testid="user-input-step"><div><div><div><div><span>seed</span></div></div></div></div></div>
-    <button id="ui">seed</button>`);
+    <button id="ui">seed</button>`, { beforeStart: frames.beforeStart });
+  await frames.waitForTranslation(window);
   const messageText = document.querySelector('[data-testid="user-input-step"] span').firstChild;
   const uiText = document.querySelector('#ui').firstChild;
   messageText.nodeValue = 'New conversation';
   uiText.nodeValue = 'Settings';
-  await settle(window);
+  await frames.waitForTranslation(window);
   assert.equal(messageText.nodeValue, 'New conversation');
   assert.equal(uiText.nodeValue, '设置');
 });

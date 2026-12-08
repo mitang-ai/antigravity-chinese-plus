@@ -21,6 +21,7 @@ const filesToCheck = [
   'core/live-translator.js',
   'tools/sync-radar.js',
   'tools/release-diff.js',
+  'tools/pr-preflight.js',
   'test/verify.js',
   'test/test-screenshots.js',
   'test/test-menu-and-titles.js',
