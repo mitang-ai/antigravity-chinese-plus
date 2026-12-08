@@ -157,7 +157,11 @@
     var pendingRequests = new Map(); // template -> Set<targetDescriptor>
     var flushTimer = null;
     var scanTimer = null;
+    var slashScanTimer = null;
+    var toolbarRafId = null;
+    var cachedIsDark = null;
     var observer = null;
+    var themeObserver = null;
     var toolbarEl = null;
 
     function isInPluginDetailContext(el) {
@@ -304,7 +308,20 @@
         if (state.showOriginalInDetail && desc.inDetail) return;
         applyBlockTranslation(desc.el, desc.snap, zh);
       }
-      updateToolbar();
+      scheduleToolbarUpdate();
+    }
+
+    function scheduleToolbarUpdate() {
+      if (toolbarRafId) return;
+      var run = function () {
+        toolbarRafId = null;
+        updateToolbar();
+      };
+      if (targetRoot && typeof targetRoot.requestAnimationFrame === 'function') {
+        toolbarRafId = targetRoot.requestAnimationFrame(run);
+      } else {
+        toolbarRafId = setTimeout(run, 16);
+      }
     }
 
     function scheduleBatchFlush() {
@@ -395,9 +412,19 @@
       }
     }
 
-    function scanDocument() {
+    function scanSlashMenu() {
+      if (!targetDoc || !targetDoc.body || !state.enabled || !state.autoTranslateSlashCommands) return;
+      var menu = targetDoc.querySelector('[data-mention-menu]');
+      if (!menu) return;
+      var menuDescs = menu.querySelectorAll('[data-testid="menu-option-description"][dir="auto"], [data-testid="hover-card-description"]');
+      for (var si = 0; si < menuDescs.length; si++) {
+        handleLeafElement(menuDescs[si], false);
+      }
+    }
+
+    function scanDocument(forceThemeRefresh) {
       if (!targetDoc || !targetDoc.body) return;
-      updateToolbar();
+      updateToolbar(forceThemeRefresh);
       if (!state.enabled) return;
 
       // 1. 插件/技能详情页 & 技能详情弹窗（支持原文/译文开关）
@@ -440,12 +467,7 @@
       }
 
       // 2. 聊天框斜杠指令/插件技能菜单描述 & 悬停详细卡片
-      if (state.autoTranslateSlashCommands) {
-        var menuDescs = targetDoc.querySelectorAll('[data-mention-menu] [data-testid="menu-option-description"][dir="auto"], [data-mention-menu] [data-testid="hover-card-description"]');
-        for (var si = 0; si < menuDescs.length; si++) {
-          handleLeafElement(menuDescs[si], false);
-        }
-      }
+      scanSlashMenu();
     }
 
     function scheduleScan() {
@@ -453,7 +475,16 @@
       scanTimer = setTimeout(function () {
         scanTimer = null;
         scanDocument();
-      }, 60);
+      }, 80);
+    }
+
+    function scheduleSlashScan() {
+      if (slashScanTimer) clearTimeout(slashScanTimer);
+      // 输入筛选期间自动后移防抖，停顿后一次性翻译当前可见项，杜绝按键期高频扫树与发 IPC
+      slashScanTimer = setTimeout(function () {
+        slashScanTimer = null;
+        scanSlashMenu();
+      }, 120);
     }
 
     function countTranslatedInDetail() {
@@ -719,16 +750,19 @@
       return toolbarEl;
     }
 
-    function updateToolbar() {
+    function updateToolbar(forceThemeRefresh) {
       var detail = targetDoc.querySelector('[data-testid="plugin-detail"]');
       if (!detail) {
         if (toolbarEl) toolbarEl.style.display = 'none';
+        cachedIsDark = null;
         return;
       }
       var bar = ensureToolbar();
       if (!bar) return;
-      var isDark = detectIsDarkTheme(detail);
-      applyToolbarTheme(bar, isDark);
+      if (forceThemeRefresh || cachedIsDark === null) {
+        cachedIsDark = detectIsDarkTheme(detail);
+        applyToolbarTheme(bar, cachedIsDark);
+      }
       var p = bar._agyPalette;
 
       bar.style.display = 'flex';
@@ -819,33 +853,75 @@
 
       var MO = targetRoot.MutationObserver || (typeof MutationObserver !== 'undefined' ? MutationObserver : null);
       if (MO && targetDoc.documentElement) {
+        var relevantScopeSel = '[data-testid="plugin-detail"], [role="dialog"], [data-testid="customization-card"], [data-testid="featured-carousel"]';
         observer = new MO(function (mutations) {
+          var needFullScan = false;
+          var needSlashScan = false;
           for (var i = 0; i < mutations.length; i++) {
             var mut = mutations[i];
             var t = mut.target;
             if (toolbarEl && (t === toolbarEl || (toolbarEl.contains && toolbarEl.contains(t)))) continue;
-            if (mut.type === 'attributes') {
-              if (t === targetDoc.documentElement || t === targetDoc.body) {
-                updateToolbar();
+            if (t && t.nodeType === 1 && t.closest) {
+              if (t.closest('[data-mention-menu]')) {
+                needSlashScan = true;
+                continue;
               }
-              continue;
+              if (t.closest(relevantScopeSel)) {
+                needFullScan = true;
+                break;
+              }
             }
-            scheduleScan();
-            break;
+            var added = mut.addedNodes;
+            if (added && added.length) {
+              for (var j = 0; j < added.length; j++) {
+                var node = added[j];
+                if (!node || node.nodeType !== 1) continue;
+                if (node === toolbarEl) continue;
+                if ((node.matches && node.matches('[data-mention-menu]')) ||
+                    (node.querySelector && node.querySelector('[data-mention-menu]'))) {
+                  needSlashScan = true;
+                } else if ((node.matches && node.matches(relevantScopeSel)) ||
+                           (node.querySelector && node.querySelector(relevantScopeSel))) {
+                  needFullScan = true;
+                  break;
+                }
+              }
+            }
+            if (needFullScan) break;
           }
+          if (needFullScan) scheduleScan();
+          else if (needSlashScan) scheduleSlashScan();
         });
+        // 彻底移除全文档 subtree attributes 监听，避免按键、光标、hover 触发全文档属性风暴
         observer.observe(targetDoc.documentElement, {
           childList: true,
-          subtree: true,
+          subtree: true
+        });
+
+        // 仅在顶层 html/body 上监听主题属性变更（subtree: false 零性能损耗）
+        themeObserver = new MO(function () {
+          cachedIsDark = null;
+          updateToolbar(true);
+        });
+        themeObserver.observe(targetDoc.documentElement, {
           attributes: true,
           attributeFilter: ['class', 'data-theme', 'style']
         });
+        if (targetDoc.body) {
+          themeObserver.observe(targetDoc.body, {
+            attributes: true,
+            attributeFilter: ['class', 'data-theme', 'style']
+          });
+        }
       }
       if (targetRoot && targetRoot.matchMedia) {
         try {
           var mq = targetRoot.matchMedia('(prefers-color-scheme: dark)');
           if (mq && mq.addEventListener) {
-            mq.addEventListener('change', function () { updateToolbar(); });
+            mq.addEventListener('change', function () {
+              cachedIsDark = null;
+              updateToolbar(true);
+            });
           }
         } catch (_) {}
       }
@@ -855,7 +931,7 @@
 
     return {
       start: start,
-      scanNow: scanDocument,
+      scanNow: function () { scanDocument(true); },
       getState: function () { return Object.assign({}, state); },
       toggleOriginal: function (forceVal) {
         state.showOriginalInDetail = typeof forceVal === 'boolean' ? forceVal : !state.showOriginalInDetail;

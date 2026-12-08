@@ -250,3 +250,108 @@ test('a foreground mount does not rescan the same panel from its outer wrapper',
     assert.equal(reads, firstPass, `settings heading boundary reads rose from ${firstPass} to ${reads}`);
   } finally { window.Element.prototype.getAttribute = original; }
 });
+
+test('slash mention menu with many custom skills avoids cross-isolation event storms and Fiber return hijacking', async t => {
+  const builtinSlash = require('../dict/scoped/builtin-slash-descriptions.json');
+  const { installBuiltinSlashDescriptionSourceCheck } = require('../core/builtin-slash-command-source');
+  const dom = new JSDOM('<!doctype html><body><div id="app"></div></body>', {
+    url: 'https://127.0.0.1:4433/',
+    runScripts: 'outside-only'
+  });
+  t.after(() => dom.window.close());
+  const { window } = dom;
+  const { document } = window;
+  const frames = [];
+  window.requestAnimationFrame = cb => frames.push(cb);
+  window.setInterval = () => 0;
+
+  const prevWin = global.window;
+  const prevDoc = global.document;
+  global.window = window;
+  global.document = document;
+  t.after(() => { global.window = prevWin; global.document = prevDoc; });
+
+  let checkEvents = 0;
+  let recheckEvents = 0;
+  document.addEventListener('agy-localization-check-builtin-slash-description', () => { checkEvents++; }, true);
+  document.addEventListener('agy-localization-slash-menu-recheck', () => { recheckEvents++; }, true);
+  installBuiltinSlashDescriptionSourceCheck(builtinSlash);
+
+  window.__AGY_I18N_DATA__ = { ...dictionary, builtinSlashDescriptions: builtinSlash };
+  window.eval(runtime);
+  await turn();
+
+  const rootFiber = { tag: 3, stateNode: null };
+  const fiberRoot = { current: rootFiber };
+  rootFiber.stateNode = fiberRoot;
+
+  const menu = document.createElement('div');
+  menu.setAttribute('data-mention-menu', 'true');
+  const builtins = Object.entries(builtinSlash).slice(0, 6);
+  for (const [name, info] of builtins) {
+    const row = document.createElement('div');
+    row.setAttribute('role', 'option');
+    const label = document.createElement('span');
+    label.setAttribute('data-testid', 'menu-option-label');
+    label.textContent = '/' + name;
+    const desc = document.createElement('div');
+    desc.setAttribute('data-testid', 'menu-option-description');
+    desc.setAttribute('dir', 'auto');
+    // 模拟搜索高亮拆分 4 个片段
+    const s = info.source;
+    const step = Math.max(1, Math.floor(s.length / 4));
+    for (let k = 0; k < 4; k++) {
+      const sp = document.createElement('span');
+      sp.textContent = k === 3 ? s.slice(k * step) : s.slice(k * step, (k + 1) * step);
+      desc.appendChild(sp);
+    }
+    row.append(label, desc);
+    menu.appendChild(row);
+    const rowFiber = {
+      memoizedProps: {
+        item: {
+          item: { scopeItem: { case: 'slashCommand', value: { info: { type: 1, name, plugin: '' } } } },
+          customDescription: info.source
+        }
+      },
+      return: rootFiber
+    };
+    desc.__reactFiber$perf = { stateNode: desc, return: rowFiber };
+  }
+  for (let i = 0; i < 60; i++) {
+    const row = document.createElement('div');
+    row.setAttribute('role', 'option');
+    const label = document.createElement('span');
+    label.setAttribute('data-testid', 'menu-option-label');
+    label.textContent = `/custom-skill-${i}`;
+    const desc = document.createElement('div');
+    desc.setAttribute('data-testid', 'menu-option-description');
+    desc.setAttribute('dir', 'auto');
+    desc.textContent = `Custom skill ${i} description with multiple sentences. Use for workflow automation.`;
+    row.append(label, desc);
+    menu.appendChild(row);
+    desc.__reactFiber$perf = {
+      stateNode: desc,
+      return: {
+        memoizedProps: { item: { item: { scopeItem: { case: 'skill', value: { name: `custom-skill-${i}` } } } } },
+        return: rootFiber
+      }
+    };
+  }
+
+  document.getElementById('app').appendChild(menu);
+  await turn();
+  for (let i = 0; frames.length && i < 200; i++) {
+    for (const cb of frames.splice(0)) cb(window.performance.now());
+    await turn();
+  }
+
+  // 6 条内置命令全部准确翻译，60 条自定义技能完全跳过跨隔离区事件且未劫持 Fiber.return 链
+  const firstDesc = menu.querySelector('[data-testid="menu-option-description"]');
+  assert.equal(firstDesc.textContent, builtins[0][1].translation);
+  assert.ok(checkEvents <= builtins.length * 2, `expected <= ${builtins.length * 2} cross-isolation checks, got ${checkEvents}`);
+  assert.equal(recheckEvents, 0, `expected 0 unprovoked recheck storms, got ${recheckEvents}`);
+  // 确认 Fiber.return 保持普通数据属性而非 getter/setter 劫持
+  const sampleCustomFiber = menu.lastElementChild.querySelector('[data-testid="menu-option-description"]').__reactFiber$perf;
+  assert.equal('value' in Object.getOwnPropertyDescriptor(sampleCustomFiber, 'return'), true);
+});

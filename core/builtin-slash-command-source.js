@@ -2,6 +2,10 @@
 
 /**
  * 在主渲染器隔离沙箱中校验菜单项的 React Fiber 来源，仅对官方系统内置斜杠命令 (SlashCommandType.SYSTEM = 1) 放行翻译。
+ * 性能设计：
+ * 1. 先做 O(1) 词典与源码文本预检，非官方内置命令零 Fiber 遍历、零 Object.keys、零属性劫持；
+ * 2. 仅监听 FiberRootNode.current 与命中内置命令的最小 props 路径（绝不劫持 Fiber.return 链，保护 V8 隐藏类 IC）；
+ * 3. 深层 props/scopeItem 变更经 queueMicrotask 合并防抖，避免单次渲染触发事件风暴。
  * @param {Record<string, {source: string, translation: string}>} descriptions 内置斜杠命令描述词典
  */
 function installBuiltinSlashDescriptionSourceCheck(descriptions) {
@@ -13,8 +17,10 @@ function installBuiltinSlashDescriptionSourceCheck(descriptions) {
   const observedProps = typeof WeakMap === 'function' ? new WeakMap() : null;
   const observedDevtoolsHooks = typeof WeakSet === 'function' ? new WeakSet() : null;
   let dispatchingRecheck = false;
+  let microtaskScheduled = false;
+  let cachedFiberKey = null;
 
-  function notifyReactCommit() {
+  function dispatchRecheckNow() {
     if (dispatchingRecheck) return;
     if (!document.querySelector || !document.querySelector('[data-mention-menu]')) return;
     dispatchingRecheck = true;
@@ -26,7 +32,18 @@ function installBuiltinSlashDescriptionSourceCheck(descriptions) {
     }
   }
 
-  function observeObjectProperty(target, prop) {
+  function scheduleCoalescedRecheck() {
+    if (microtaskScheduled || dispatchingRecheck) return;
+    microtaskScheduled = true;
+    const flush = () => {
+      microtaskScheduled = false;
+      dispatchRecheckNow();
+    };
+    if (typeof queueMicrotask === 'function') queueMicrotask(flush);
+    else Promise.resolve().then(flush);
+  }
+
+  function observeObjectProperty(target, prop, immediate) {
     if (!target || (typeof target !== 'object' && typeof target !== 'function')) return;
     let seen = observedProps?.get(target);
     if (seen?.has(prop)) return;
@@ -41,7 +58,10 @@ function installBuiltinSlashDescriptionSourceCheck(descriptions) {
         set(nextValue) {
           const prev = currentValue;
           currentValue = nextValue;
-          if (nextValue !== prev) notifyReactCommit();
+          if (nextValue !== prev) {
+            if (immediate) dispatchRecheckNow();
+            else scheduleCoalescedRecheck();
+          }
         }
       });
       if (observedProps) {
@@ -62,50 +82,48 @@ function installBuiltinSlashDescriptionSourceCheck(descriptions) {
       const origOnCommit = hook.onCommitFiberRoot;
       hook.onCommitFiberRoot = function (...args) {
         try { return origOnCommit.apply(this, args); }
-        finally { notifyReactCommit(); }
+        finally { scheduleCoalescedRecheck(); }
       };
       if (observedDevtoolsHooks) observedDevtoolsHooks.add(hook);
     } catch (_) {}
   }
 
-  function observeReactCommitChains(el, fiberKey, rootFiber) {
+  function findReactFiberKey(el) {
+    if (cachedFiberKey && Object.prototype.hasOwnProperty.call(el, cachedFiberKey)) {
+      return cachedFiberKey;
+    }
+    const keys = Object.keys(el);
+    for (let i = 0; i < keys.length; i++) {
+      if (keys[i].startsWith('__reactFiber$')) {
+        cachedFiberKey = keys[i];
+        return keys[i];
+      }
+    }
+    return null;
+  }
+
+  function observeMinimalBuiltinCommitChain(rootFiber, matchedRowFiber) {
     observeDevtoolsHook();
-    if (el && fiberKey) observeObjectProperty(el, fiberKey);
-    for (let i = 0, cur = rootFiber; cur && i < 2; i++, cur = cur.alternate) {
-      observeObjectProperty(cur, 'return');
-      let row = cur.return;
-      for (let depth = 0; row && depth < 12; row = row.return, depth++) {
-        observeObjectProperty(row, 'return');
-        if (row.memoizedProps && Object.hasOwn(row.memoizedProps, 'item')) {
-          observeObjectProperty(row, 'memoizedProps');
-          observeObjectProperty(row.memoizedProps, 'item');
-          const wrapper = row.memoizedProps.item;
-          if (wrapper && typeof wrapper === 'object') {
-            observeObjectProperty(wrapper, 'item');
-            const scopeItem = wrapper.item?.scopeItem;
-            if (wrapper.item && typeof wrapper.item === 'object') observeObjectProperty(wrapper.item, 'scopeItem');
-            if (scopeItem && typeof scopeItem === 'object') {
-              observeObjectProperty(scopeItem, 'case');
-              observeObjectProperty(scopeItem, 'value');
-              if (scopeItem.value && typeof scopeItem.value === 'object') {
-                observeObjectProperty(scopeItem.value, 'info');
-                observeObjectProperty(scopeItem.value, 'recipeId');
-                observeObjectProperty(scopeItem.value, 'title');
-                const info = scopeItem.value.info;
-                if (info && typeof info === 'object') {
-                  observeObjectProperty(info, 'type');
-                  observeObjectProperty(info, 'plugin');
-                  observeObjectProperty(info, 'name');
-                }
-              }
-            }
+    // 1. 仅监听全局 FiberRootNode.current（单应用仅 1 个对象，绝不污染 FiberNode.return 隐藏类）
+    let top = rootFiber;
+    while (top.return) top = top.return;
+    if (top.tag === 3 && top.stateNode && typeof top.stateNode === 'object') {
+      observeObjectProperty(top.stateNode, 'current', true);
+    }
+    // 2. 仅对已命中官方内置命令的最小 item/scopeItem 路径做合并防抖监听
+    if (matchedRowFiber && matchedRowFiber.memoizedProps && Object.hasOwn(matchedRowFiber.memoizedProps, 'item')) {
+      observeObjectProperty(matchedRowFiber.memoizedProps, 'item', false);
+      const wrapper = matchedRowFiber.memoizedProps.item;
+      if (wrapper && typeof wrapper === 'object' && wrapper.item && typeof wrapper.item === 'object') {
+        observeObjectProperty(wrapper.item, 'scopeItem', false);
+        const scopeItem = wrapper.item.scopeItem;
+        if (scopeItem && typeof scopeItem === 'object') {
+          observeObjectProperty(scopeItem, 'case', false);
+          if (scopeItem.value && typeof scopeItem.value === 'object' && scopeItem.value.info && typeof scopeItem.value.info === 'object') {
+            observeObjectProperty(scopeItem.value.info, 'type', false);
+            observeObjectProperty(scopeItem.value.info, 'plugin', false);
           }
         }
-      }
-      let top = cur;
-      while (top.return) top = top.return;
-      if (top.tag === 3 && top.stateNode && typeof top.stateNode === 'object') {
-        observeObjectProperty(top.stateNode, 'current');
       }
     }
   }
@@ -114,7 +132,7 @@ function installBuiltinSlashDescriptionSourceCheck(descriptions) {
     return !!el && el.getAttribute?.('dir') === 'rtl' && el.firstElementChild?.getAttribute?.('dir') !== 'ltr';
   }
 
-  function isBuiltinSystemSlashOption(fiber, name, source) {
+  function findMatchedBuiltinRowFiber(fiber, name, source) {
     let row = fiber.return;
     for (let depth = 0; row && depth < 12; row = row.return, depth++) {
       const item = row.memoizedProps?.item;
@@ -125,32 +143,40 @@ function installBuiltinSlashDescriptionSourceCheck(descriptions) {
       if (scopeItem?.case === 'slashCommand') {
         const info = scopeItem.value?.info;
         // 仅本地化官方 SYSTEM 内置命令 (type === 1)，排除第三方插件及自定义技能
-        return !!info && info.type === 1 && !info.plugin && info.name === name && renderedText === source;
+        return (!!info && info.type === 1 && !info.plugin && info.name === name && renderedText === source) ? row : null;
       }
       if (scopeItem?.case === 'recipe') {
         // 官方硬编码 /btw 旁路问答工作流使用 recipe 类型，且 recipeId/title 均为 'btw'
-        return name === 'btw' && scopeItem.value?.recipeId === 'btw' &&
-          scopeItem.value?.title === 'btw' && renderedText === source;
+        return (name === 'btw' && scopeItem.value?.recipeId === 'btw' &&
+          scopeItem.value?.title === 'btw' && renderedText === source) ? row : null;
       }
-      return false;
+      return null;
     }
-    return false;
+    return null;
   }
 
   function hasVerifiedBuiltinSlashDescription(el, name, source, entry) {
-    if (!el.matches('[data-testid="menu-option-description"]') || !el.closest('[data-mention-menu]')) return false;
-    const key = Object.keys(el).find(prop => prop.startsWith('__reactFiber$'));
-    let fiber = key && el[key];
-    if (fiber) observeReactCommitChains(el, key, fiber);
+    // O(1) 词典与源码预检：非官方内置命令立即退出，绝不触碰 DOM/Fiber
     if (!entry || entry.source !== source || isPureRtlDescription(el)) return false;
+    if (!el.matches('[data-testid="menu-option-description"]') || !el.closest('[data-mention-menu]')) return false;
+    const key = findReactFiberKey(el);
+    let fiber = key && el[key];
+    if (!fiber) return false;
     let verified = false;
+    let matchedRow = null;
+    let activeRootFiber = null;
     for (let i = 0; fiber && i < 2; i++, fiber = fiber.alternate) {
       let top = fiber;
       while (top.return) top = top.return;
       if (top.tag !== 3 || top.stateNode?.current !== top) continue;
       if (fiber.stateNode !== el) return false;
-      verified = isBuiltinSystemSlashOption(fiber, name, source);
-      if (!verified) return false;
+      matchedRow = findMatchedBuiltinRowFiber(fiber, name, source);
+      if (!matchedRow) return false;
+      activeRootFiber = fiber;
+      verified = true;
+    }
+    if (verified && activeRootFiber) {
+      observeMinimalBuiltinCommitChain(activeRootFiber, matchedRow);
     }
     return verified;
   }

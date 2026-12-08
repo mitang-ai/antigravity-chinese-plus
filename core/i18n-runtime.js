@@ -20,12 +20,207 @@
     var data = dictData || {};
     var exactDict = data.exact || {};
     var allPatterns = (data.patterns || []).concat(data.rules || []);
-    var patterns = allPatterns.map(function (p) {
+    var patterns = allPatterns.map(function (p, idx) {
       return {
         regex: new RegExp(p.regex),
-        replacement: p.replacement
+        replacement: p.replacement,
+        source: p.regex,
+        order: idx
       };
     });
+
+    // 编译期静态首字符分桶索引：严格保持原始规则优先级顺序，单次查询从 487 条骤降至 ~25 条
+    var bucketByChar = Object.create(null);
+    var nonAlphaBucket = [];
+    var unanchoredPatterns = [];
+    function extractAnchoredFirstChars(src) {
+      if (!src || src.charAt(0) !== '^') return null;
+      var rest = src.slice(1);
+      var ch = rest.charAt(0);
+      if (!ch) return null;
+      if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) {
+        var next = rest.charAt(1);
+        if (next === '?' || next === '*' || next === '|') return null;
+        return [ch.toLowerCase()];
+      }
+      if (ch === '\\') {
+        var esc = rest.charAt(1);
+        if (esc === 'd' || esc === '(' || esc === '[' || esc === '+' || esc === '.' || esc === '-') {
+          return ['#'];
+        }
+        return null;
+      }
+      if (ch === '(') {
+        if (rest.indexOf('(\\d') === 0 || rest.indexOf('(?:\\d') === 0 || rest.indexOf('([\\d') === 0) return ['#'];
+        // 支持 ^(Jan|Feb|...) 与 ^(?:Turn|turn)... 首词分支
+        var mAlt = rest.match(/^\((?:\?:)?([A-Za-z][^)|?*+\\[]*(?:\|[A-Za-z][^)|?*+\\[]*)+)\)/);
+        if (mAlt) {
+          var alts = mAlt[1].split('|');
+          var chars = [];
+          for (var ai = 0; ai < alts.length; ai++) {
+            var c0 = alts[ai].charAt(0).toLowerCase();
+            if (c0 < 'a' || c0 > 'z') return null;
+            if (chars.indexOf(c0) === -1) chars.push(c0);
+          }
+          return chars;
+        }
+        return null;
+      }
+      if (ch === '[') {
+        var mAlphaClass = rest.match(/^\[([A-Za-z]+)\](?![?*])/);
+        if (mAlphaClass) {
+          var clsChars = [];
+          for (var ci = 0; ci < mAlphaClass[1].length; ci++) {
+            var lc = mAlphaClass[1].charAt(ci).toLowerCase();
+            if (clsChars.indexOf(lc) === -1) clsChars.push(lc);
+          }
+          return clsChars;
+        }
+        if (/^\[0-9\\d._+\-]+\]/.test(rest) && !/^\[[^\]]*[?*+]/.test(rest)) return ['#'];
+        return null;
+      }
+      if (ch === '·' || ch === '"' || ch === "'" || ch === '+' || ch === '-' || (ch >= '0' && ch <= '9')) {
+        return ['#'];
+      }
+      return null;
+    }
+
+    // 为未锚定正则自动提取必现连续字面子串（仅当整条正则顶层无 | 分支且子串不在可选组/量词 ?* 中时才提取，100% 数学保真）
+    function extractRequiredLiteral(src) {
+      if (!src) return null;
+      // 去掉顶层括号内内容后再检查是否含顶层 | 分支；同时只在括号外收集连续纯字面串
+      var depth = 0;
+      var inClass = false;
+      var best = '';
+      var cur = '';
+      for (var i = 0; i < src.length; i++) {
+        var c = src.charAt(i);
+        if (c === '\\') {
+          var nxt = src.charAt(i + 1);
+          if (depth === 0 && !inClass && (nxt === '.' || nxt === '-' || nxt === '/' || nxt === ':' || nxt === '(' || nxt === ')')) {
+            // 如果后面紧跟 ? 或 *，当前字面可选，截断
+            var afterEsc = src.charAt(i + 2);
+            if (afterEsc === '?' || afterEsc === '*') {
+              if (cur.length > best.length) best = cur;
+              cur = '';
+            } else {
+              cur += nxt;
+            }
+          } else {
+            if (cur.length > best.length) best = cur;
+            cur = '';
+          }
+          i++;
+          continue;
+        }
+        if (inClass) {
+          if (c === ']') inClass = false;
+          continue;
+        }
+        if (c === '[') {
+          if (cur.length > best.length) best = cur;
+          cur = '';
+          inClass = true;
+          continue;
+        }
+        if (c === '(') {
+          if (cur.length > best.length) best = cur;
+          cur = '';
+          depth++;
+          continue;
+        }
+        if (c === ')') {
+          depth = Math.max(0, depth - 1);
+          continue;
+        }
+        if (depth === 0) {
+          if (c === '|') return null; // 顶层存在分支，放弃提取以确保 100% 语义等价
+          if (c === '^' || c === '$' || c === '.' || c === '*' || c === '+' || c === '?' || c === '{' || c === '}') {
+            if (cur.length > best.length) best = cur;
+            cur = '';
+            continue;
+          }
+          var nextC = src.charAt(i + 1);
+          if (nextC === '?' || nextC === '*' || nextC === '{') {
+            if (cur.length > best.length) best = cur;
+            cur = '';
+            continue;
+          }
+          cur += c;
+        }
+      }
+      if (cur.length > best.length) best = cur;
+      return best.length >= 2 ? best : null;
+    }
+
+    var alphaSpecific = Object.create(null);
+    var nonAlphaSpecific = [];
+    for (var piInit = 0; piInit < patterns.length; piInit++) {
+      var patObj = patterns[piInit];
+      var bucketKeys = extractAnchoredFirstChars(patObj.source);
+      if (!bucketKeys) {
+        patObj.guard = extractRequiredLiteral(patObj.source);
+        unanchoredPatterns.push(patObj);
+      } else {
+        for (var bk = 0; bk < bucketKeys.length; bk++) {
+          var keyChar = bucketKeys[bk];
+          if (keyChar === '#') {
+            nonAlphaSpecific.push(patObj);
+          } else {
+            if (!alphaSpecific[keyChar]) alphaSpecific[keyChar] = [];
+            alphaSpecific[keyChar].push(patObj);
+          }
+        }
+      }
+    }
+    function mergeSortedByOrder(listA, listB) {
+      var out = [];
+      var ia = 0, ib = 0;
+      while (ia < listA.length && ib < listB.length) {
+        if (listA[ia].order < listB[ib].order) out.push(listA[ia++]);
+        else out.push(listB[ib++]);
+      }
+      while (ia < listA.length) out.push(listA[ia++]);
+      while (ib < listB.length) out.push(listB[ib++]);
+      return out;
+    }
+    for (var cc = 97; cc <= 122; cc++) {
+      var letter = String.fromCharCode(cc);
+      bucketByChar[letter] = alphaSpecific[letter]
+        ? mergeSortedByOrder(alphaSpecific[letter], unanchoredPatterns)
+        : unanchoredPatterns;
+    }
+    nonAlphaBucket = mergeSortedByOrder(nonAlphaSpecific, unanchoredPatterns);
+
+    function getCandidatePatterns(str) {
+      var code = str.charCodeAt(0);
+      if (code >= 65 && code <= 90) return bucketByChar[String.fromCharCode(code + 32)];
+      if (code >= 97 && code <= 122) return bucketByChar[String.fromCharCode(code)];
+      return nonAlphaBucket;
+    }
+
+    function applyCascadingPatterns(text) {
+      var cands = getCandidatePatterns(text);
+      for (var i = 0; i < cands.length; i++) {
+        var p = cands[i];
+        if (p.guard && text.indexOf(p.guard) === -1) continue;
+        if (p.regex.test(text)) {
+          var result = text.replace(p.regex, p.replacement);
+          p.regex.lastIndex = 0;
+          var cands2 = getCandidatePatterns(result);
+          for (var pi = 0; pi < cands2.length; pi++) {
+            var p2 = cands2[pi];
+            if (p2.guard && result.indexOf(p2.guard) === -1) continue;
+            if (p2.regex.test(result)) {
+              result = result.replace(p2.regex, p2.replacement);
+              p2.regex.lastIndex = 0;
+            }
+          }
+          return result;
+        }
+      }
+      return null;
+    }
 
     var translatedValues = {};
     for (var k in exactDict) {
@@ -101,18 +296,9 @@
         }
       }
 
-      for (var i = 0; i < patterns.length; i++) {
-        var p = patterns[i];
-        if (p.regex.test(normalized)) {
-          var result = normalized.replace(p.regex, p.replacement);
-          for (var pi = 0; pi < patterns.length; pi++) {
-            if (patterns[pi].regex.test(result)) {
-              result = result.replace(patterns[pi].regex, patterns[pi].replacement);
-            }
-          }
-          p.regex.lastIndex = 0;
-          return cacheAndReturn(normalized, result);
-        }
+      var patternResult = applyCascadingPatterns(normalized);
+      if (patternResult !== null) {
+        return cacheAndReturn(normalized, patternResult);
       }
 
       var punctuationMatch = normalized.match(/^([\w\s\-\/]+)([:：…\.？\?!！]+)$/);
@@ -148,17 +334,7 @@
           var transPart = (hasOwn.call(exactDict, trimmedPart) ? exactDict[trimmedPart] : null) ||
                           (hasOwn.call(exactDict, trimmedPart + '.') ? exactDict[trimmedPart + '.'] : null);
           if (!transPart) {
-            for (var pIdx = 0; pIdx < patterns.length; pIdx++) {
-              if (patterns[pIdx].regex.test(trimmedPart)) {
-                transPart = trimmedPart.replace(patterns[pIdx].regex, patterns[pIdx].replacement);
-                for (var pi2 = 0; pi2 < patterns.length; pi2++) {
-                  if (patterns[pi2].regex.test(transPart)) {
-                    transPart = transPart.replace(patterns[pi2].regex, patterns[pi2].replacement);
-                  }
-                }
-                break;
-              }
-            }
+            transPart = applyCascadingPatterns(trimmedPart);
           }
           if (!transPart) {
             var pMatch = trimmedPart.match(/^([\w\s\-\/]+)([:：…\.？\?!！]+)$/);
@@ -1138,7 +1314,7 @@
   var scanContext = null;
   function withScanContext(callback) {
     var previous = scanContext;
-    scanContext = { facts: new WeakMap(), modes: new WeakMap() };
+    scanContext = { facts: new WeakMap(), modes: new WeakMap(), slashHandled: new WeakSet() };
     try { return callback(); }
     finally { scanContext = previous; }
   }
@@ -1918,21 +2094,33 @@
       return { inMentionMenu: inMentionMenu, verified: false, entry: null, hasProtectedNode: false, menuTextNodes: [], row: row };
     }
     var cmdName = '';
-    var labelWalker = doc.createTreeWalker(labelEl, root.NodeFilter.SHOW_TEXT);
-    for (var lt = labelWalker.nextNode(); lt; lt = labelWalker.nextNode()) {
-      cmdName += readOriginalText(lt) || '';
+    if (labelEl.childNodes.length === 1 && labelEl.firstChild.nodeType === 3) {
+      cmdName = readOriginalText(labelEl.firstChild) || '';
+    } else {
+      var labelWalker = doc.createTreeWalker(labelEl, root.NodeFilter.SHOW_TEXT);
+      for (var lt = labelWalker.nextNode(); lt; lt = labelWalker.nextNode()) {
+        cmdName += readOriginalText(lt) || '';
+      }
     }
     cmdName = cmdName.trim().replace(/^\//, '');
     var entry = Object.hasOwn(builtinSlashDescriptions, cmdName) && builtinSlashDescriptions[cmdName];
+    // O(1) 快速短路：非官方 15 条内置命令直接跳过 TreeWalker 与跨隔离区 CustomEvent
+    if (!entry) {
+      return { inMentionMenu: inMentionMenu, verified: false, entry: null, hasProtectedNode: false, menuTextNodes: [], row: row };
+    }
 
     var menuTextNodes = [];
     var hasProtectedNode = false;
-    var menuWalker = doc.createTreeWalker(descEl, root.NodeFilter.SHOW_TEXT);
-    for (var mt = menuWalker.nextNode(); mt; mt = menuWalker.nextNode()) {
-      menuTextNodes.push(mt);
-      var mParent = mt.parentElement;
-      if (!mParent || isProtectedSlashDescendant(mParent, descEl)) {
-        hasProtectedNode = true;
+    if (descEl.childNodes.length === 1 && descEl.firstChild.nodeType === 3) {
+      menuTextNodes.push(descEl.firstChild);
+    } else {
+      var menuWalker = doc.createTreeWalker(descEl, root.NodeFilter.SHOW_TEXT);
+      for (var mt = menuWalker.nextNode(); mt; mt = menuWalker.nextNode()) {
+        menuTextNodes.push(mt);
+        var mParent = mt.parentElement;
+        if (!mParent || isProtectedSlashDescendant(mParent, descEl)) {
+          hasProtectedNode = true;
+        }
       }
     }
     if (!menuTextNodes.length) {
@@ -1949,11 +2137,15 @@
       menuSource += mEdit && mEdit.localized === mtn.nodeValue ? mEdit.source : mtn.nodeValue;
     }
     var normalized = normalizeWhitespace(menuSource);
+    // 原文与官方内置描述不匹配时直接短路，避免无效跨隔离区事件序列化
+    if (normalized !== entry.source) {
+      return { inMentionMenu: inMentionMenu, verified: false, entry: entry, hasProtectedNode: false, menuTextNodes: menuTextNodes, row: row };
+    }
     var verified = !descEl.dispatchEvent(new root.CustomEvent('agy-localization-check-builtin-slash-description', {
       // 跨 contextIsolation 边界传纯字符串而非 JS 对象，避免渲染进程隔离世界序列化丢弃为 null
       detail: JSON.stringify({ name: cmdName, source: normalized }),
       cancelable: true
-    })) && !!entry && normalized === entry.source;
+    }));
 
     return { inMentionMenu: inMentionMenu, verified: verified, entry: entry, hasProtectedNode: false, menuTextNodes: menuTextNodes, row: row };
   }
@@ -1962,19 +2154,32 @@
     if (!builtinSlashDescriptions || !el) return false;
     var descEl = findBuiltinSlashDescriptionRoot(el);
     if (!descEl) return false;
+    if (scanContext && scanContext.slashHandled && scanContext.slashHandled.has(descEl)) {
+      return true;
+    }
     var check = verifyBuiltinSlashEntry(descEl);
     var row = check.row;
+    var wasActive = !!(activeBuiltinSlashDescs && activeBuiltinSlashDescs.has(descEl));
     if (!check.inMentionMenu) {
-      restoreProtectedSubtree(descEl);
-      if (isMentionMenuOptionRow(row)) restoreLocalizedAttributes(row);
+      if (wasActive || attributeEdits.has(descEl) || (descEl.firstChild && textEdits.has(descEl.firstChild))) {
+        restoreProtectedSubtree(descEl);
+      }
+      if (isMentionMenuOptionRow(row) && attributeEdits.has(row)) restoreLocalizedAttributes(row);
       if (activeBuiltinSlashDescs) activeBuiltinSlashDescs.delete(descEl);
+      if (scanContext && scanContext.slashHandled) scanContext.slashHandled.add(descEl);
       return false;
     }
 
     if (!check.verified || check.hasProtectedNode) {
-      restoreProtectedSubtree(descEl);
-      if (isMentionMenuOptionRow(row)) restoreLocalizedAttributes(row);
+      if (wasActive || check.hasProtectedNode || attributeEdits.has(descEl) ||
+          (descEl.firstChild && textEdits.has(descEl.firstChild)) ||
+          (descEl.firstElementChild && (attributeEdits.has(descEl.firstElementChild) ||
+            (descEl.firstElementChild.firstChild && textEdits.has(descEl.firstElementChild.firstChild))))) {
+        restoreProtectedSubtree(descEl);
+      }
+      if (isMentionMenuOptionRow(row) && attributeEdits.has(row)) restoreLocalizedAttributes(row);
       if (activeBuiltinSlashDescs) activeBuiltinSlashDescs.delete(descEl);
+      if (scanContext && scanContext.slashHandled) scanContext.slashHandled.add(descEl);
       return true;
     }
 
@@ -1984,9 +2189,11 @@
     var activeTranslated = applyHighlightedMenuTranslation(menuTextNodes, menuTrans, 'builtin-slash-description');
 
     if (applyMentionScopedAttributes(descEl, entry)) activeTranslated = true;
-    var attrWalker = doc.createTreeWalker(descEl, root.NodeFilter.SHOW_ELEMENT);
-    for (var childEl = attrWalker.nextNode(); childEl; childEl = attrWalker.nextNode()) {
-      restoreLocalizedAttributes(childEl);
+    if (descEl.firstElementChild) {
+      var attrWalker = doc.createTreeWalker(descEl, root.NodeFilter.SHOW_ELEMENT);
+      for (var childEl = attrWalker.nextNode(); childEl; childEl = attrWalker.nextNode()) {
+        if (attributeEdits.has(childEl)) restoreLocalizedAttributes(childEl);
+      }
     }
     if (isMentionMenuOptionRow(row)) {
       if (applyMentionScopedAttributes(row, entry)) activeTranslated = true;
@@ -1996,6 +2203,7 @@
       if (activeTranslated) activeBuiltinSlashDescs.add(descEl);
       else activeBuiltinSlashDescs.delete(descEl);
     }
+    if (scanContext && scanContext.slashHandled) scanContext.slashHandled.add(descEl);
     return true;
   }
 
@@ -2164,7 +2372,15 @@
       var modelSelectorLabel = getLocalizedModelSelectorLabel(el);
       if (work) {
         if (!modelSelectorLabel && !translateSideQuestionOriginAttributes(el) &&
-            !translatePluginSuggestionCardAttributes(el)) restoreLocalizedAttributes(el);
+            !translatePluginSuggestionCardAttributes(el)) {
+          if (attributeEdits.has(el)) restoreLocalizedAttributes(el);
+        }
+        // 斜杠菜单命令标签受严格保护：若自身与子孙均无历史翻译编辑，跳过无效子孙遍历
+        if (el.getAttribute && el.getAttribute('data-testid') === 'menu-option-label' &&
+            !attributeEdits.has(el) && (!el.firstChild || (el.childNodes.length === 1 && el.firstChild.nodeType === 3 && !textEdits.has(el.firstChild)))) {
+          if (scanId) el._agyScanId = scanId;
+          return;
+        }
         appendChildren(el, work);
       } else restoreProtectedSubtree(el);
       if (modelSelectorLabel) writeLocalizedAttribute(el, 'aria-label', modelSelectorLabel);
@@ -2195,8 +2411,12 @@
     var skipGenericAttrs = !!builtinSlashDescriptions && isMentionMenuOptionRow(el);
     if (translateOwnContent && skipGenericAttrs) {
       var rowDescEl = el.querySelector && el.querySelector('[data-testid="menu-option-description"]');
-      var rowCheck = rowDescEl ? verifyBuiltinSlashEntry(rowDescEl) : null;
-      applyMentionScopedAttributes(el, rowCheck && rowCheck.verified && !rowCheck.hasProtectedNode ? rowCheck.entry : null);
+      if (rowDescEl) {
+        // 一步到位完成描述文本、高亮片段及 option 级属性处理，避免对同一行派发二次跨隔离区事件
+        translateBuiltinSlashDescription(rowDescEl);
+      } else if (attributeEdits.has(el)) {
+        restoreLocalizedAttributes(el);
+      }
     }
 
     // 翻译属性
@@ -2597,7 +2817,7 @@
     }
   }
 
-  function enqueueMenuOptionDependents(target) {
+  function enqueueMenuOptionDependents(target, seenMentionMenus) {
     var el = target && target.nodeType === 3 ? target.parentElement : target;
     if (!el || !el.closest) return;
     var menuDesc = findBuiltinSlashDescriptionRoot(el) || el.closest('[data-testid="menu-option-description"], [data-testid="hover-card-description"]');
@@ -2615,12 +2835,20 @@
       }
       return;
     }
+    // 仅在菜单根节点本身变动且本批次尚未处理时，仅对内置命令候选行入队，绝不 O(N²) 清零全部用户技能
     var mentionMenu = el.closest('[data-mention-menu]');
-    if (mentionMenu) {
-      var menuDescs = mentionMenu.querySelectorAll('[data-testid="menu-option-description"]');
-      for (var mi = 0; mi < menuDescs.length; mi++) {
-        menuDescs[mi]._agyScanId = 0;
-        enqueueNode(menuDescs[mi]);
+    if (mentionMenu && builtinSlashDescriptions) {
+      if (seenMentionMenus) {
+        if (seenMentionMenus.has(mentionMenu)) return;
+        seenMentionMenus.add(mentionMenu);
+      }
+      if (activeBuiltinSlashDescs) {
+        activeBuiltinSlashDescs.forEach(function (descEl) {
+          if (descEl.isConnected && mentionMenu.contains(descEl)) {
+            descEl._agyScanId = 0;
+            enqueueNode(descEl);
+          }
+        });
       }
     }
   }
@@ -2653,12 +2881,13 @@
       var breadcrumbs = doc.querySelectorAll('[data-testid="breadcrumb-segment"]');
       for (var bi = 0; bi < breadcrumbs.length; bi++) enqueueNode(breadcrumbs[bi]);
     }
+    var seenMentionMenus = typeof Set !== 'undefined' ? new Set() : null;
     for (var i = 0; i < mutations.length; i++) {
       var mutation = mutations[i];
       if (mutation.type === 'childList') {
         enqueuePermissionPresetDependents(mutation.target);
         enqueueDynamicScopeDependents(mutation.target, false);
-        enqueueMenuOptionDependents(mutation.target);
+        enqueueMenuOptionDependents(mutation.target, seenMentionMenus);
         var added = mutation.addedNodes;
         for (var j = 0; j < added.length; j++) {
           var child = added[j];
@@ -2695,8 +2924,12 @@
         var edits = attributeEdits.get(mutation.target);
         if (edits) delete edits[mutation.attributeName];
         mutation.target[MARK_ATTR + '_' + mutation.attributeName] = undefined;
+        if (mutation.attributeName === 'aria-selected') {
+          enqueueNode(mutation.target);
+          continue;
+        }
         enqueueNode(mutation.target);
-        enqueueMenuOptionDependents(mutation.target);
+        enqueueMenuOptionDependents(mutation.target, seenMentionMenus);
       }
     }
     if (hasPendingTranslations()) scheduleFlush();
@@ -2713,17 +2946,36 @@
 
   function recheckMentionMenuEntries() {
     if (!builtinSlashDescriptions || !doc) return;
+    var targetSet = typeof Set !== 'undefined' ? new Set() : null;
     var targets = [];
+    function addTarget(el) {
+      if (!el || !el.isConnected) return;
+      if (targetSet) {
+        if (targetSet.has(el)) return;
+        targetSet.add(el);
+      } else if (targets.indexOf(el) !== -1) {
+        return;
+      }
+      targets.push(el);
+    }
     if (activeBuiltinSlashDescs) {
       activeBuiltinSlashDescs.forEach(function (descEl) {
         if (!descEl.isConnected) activeBuiltinSlashDescs.delete(descEl);
-        else targets.push(descEl);
+        else addTarget(descEl);
       });
     }
     if (doc.querySelectorAll) {
       var openDescs = doc.querySelectorAll('[data-mention-menu] [data-testid="menu-option-description"]');
       for (var i = 0; i < openDescs.length; i++) {
-        if (targets.indexOf(openDescs[i]) === -1) targets.push(openDescs[i]);
+        var dEl = openDescs[i];
+        if (targetSet && targetSet.has(dEl)) continue;
+        // 仅对标签命中内置命令表的候选行做复核，跳过几十上百条非内置自定义技能
+        var optRow = dEl.closest('[role="option"]') || dEl.parentElement;
+        var labelEl = optRow && optRow.querySelector('[data-testid="menu-option-label"]');
+        var rawCmd = labelEl ? (labelEl.textContent || '').trim().replace(/^\//, '') : '';
+        if (rawCmd && Object.hasOwn(builtinSlashDescriptions, rawCmd)) {
+          addTarget(dEl);
+        }
       }
     }
     if (targets.length) safeTranslateNodes(targets);
