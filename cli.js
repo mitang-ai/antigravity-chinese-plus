@@ -22,6 +22,13 @@ const { installModelQuotaSourceCheck } = require('./core/model-quota-source');
 const guardianCore = require('./core/guardian-core');
 
 const PROJECT_ROOT = __dirname;
+const CURRENT_PLUS_VERSION = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8')).version || '0.0.0';
+  } catch (_) {
+    return '0.0.0';
+  }
+})();
 const DICT_PATH = path.join(PROJECT_ROOT, 'dict', 'zh-CN.json');
 const RUNTIME_PATH = path.join(PROJECT_ROOT, 'core', 'i18n-runtime.js');
 const LIVE_TRANSLATOR_PATH = path.join(PROJECT_ROOT, 'core', 'live-translator.js');
@@ -1275,6 +1282,7 @@ function commitCandidateSwap({
 
       writeJsonFileAtomic(metaPath, {
         patched: true,
+        plusVersion: CURRENT_PLUS_VERSION,
         patchedFingerprint: candidateId.fp,
         patchedSha256: candidateId.sha256,
         sourceFingerprint: sourceId.fp,
@@ -1701,6 +1709,7 @@ function install(customPath, options = {}) {
         if (fs.existsSync(stagedMetaPath)) fs.rmSync(stagedMetaPath, { force: true });
         fs.renameSync(usableCandidate, stagedAsar);
         writeJsonFileAtomic(stagedMetaPath, {
+          plusVersion: CURRENT_PLUS_VERSION,
           sourceFingerprint: sourceId.fp,
           sourceSha256: sourceId.sha256,
           stagedFingerprint: candidateId.fp,
@@ -2045,6 +2054,64 @@ function isAsarPatched(asarPath, options = {}) {
   }
 }
 
+/**
+ * 在自愈启动器拉起客户端前，确保：
+ * 1) 优先原子提交已预构建好的 app.asar.staged（避免点桌面快捷方式仍进入旧版）；
+ * 2) 若客户端未打补丁，或已注入的汉化版本 (plusVersion) 落后于当前 runtime 版本，自动静默升级。
+ */
+function ensureLatestPatchBeforeLaunch(asarPath, customPath, deps = {}) {
+  const resourcesDir = path.dirname(asarPath);
+  const stagedAsar = path.join(resourcesDir, 'app.asar.staged');
+  const metaPath = path.join(resourcesDir, '.antigravity_chinese_meta.json');
+  const applyStagedFn = deps.applyStagedOnce || applyStagedOnce;
+  const isPatchedFn = deps.isAsarPatched || isAsarPatched;
+  const isRunningFn = deps.isProcessRunning || isProcessRunning;
+  const installFn = deps.install || install;
+  const targetVersion = deps.currentVersion || CURRENT_PLUS_VERSION;
+
+  let stagedApplied = false;
+  if (fs.existsSync(stagedAsar)) {
+    console.log('📦 [自愈启动器] 发现待生效的最新版预构建补丁 (app.asar.staged)，正在原子替换...');
+    const outcome = applyStagedFn(asarPath, { maxAttempts: 12, retryDelayMs: 120 });
+    if (outcome && outcome.result && outcome.result.status === 'applied') {
+      stagedApplied = true;
+      console.log(`✅ [自愈启动器] 已原子应用预构建补丁 (v${targetVersion})！`);
+    }
+  }
+
+  let installedPlusVersion = null;
+  if (fs.existsSync(metaPath)) {
+    try {
+      const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+      if (meta && meta.plusVersion) installedPlusVersion = String(meta.plusVersion);
+    } catch (_) {}
+  }
+
+  const patched = isPatchedFn(asarPath);
+  const versionOutdated = patched && installedPlusVersion !== targetVersion;
+
+  if (!patched || versionOutdated) {
+    if (isRunningFn()) {
+      console.log('ℹ️ [自愈启动器] 检测到 Antigravity 已在运行，跳过覆盖以免中断现有会话。');
+      return { action: 'skipped_running', stagedApplied, installedPlusVersion, targetVersion };
+    }
+    if (!patched) {
+      console.log('⚡ 检测到官方版本更新（补丁已被覆盖），正在自动静默重新注入汉化...');
+    } else {
+      console.log(`⚡ 检测到汉化运行时已更新 (${installedPlusVersion || '旧版'} -> v${targetVersion})，正在自动升级客户端补丁...`);
+    }
+    installFn(customPath);
+    console.log(`✅ 自动${patched ? '升级' : '修复'}注入完成 (v${targetVersion})！`);
+    return { action: patched ? 'upgraded' : 'repatched', stagedApplied, installedPlusVersion, targetVersion };
+  }
+
+  if (stagedApplied) {
+    return { action: 'staged_applied', stagedApplied: true, installedPlusVersion, targetVersion };
+  }
+  console.log(`🟢 汉化补丁完好有效 (v${targetVersion})。`);
+  return { action: 'up_to_date', stagedApplied: false, installedPlusVersion, targetVersion };
+}
+
 function launch(customPath) {
   const asarPath = findAsarPath(customPath);
   if (!asarPath) {
@@ -2052,14 +2119,8 @@ function launch(customPath) {
     process.exit(1);
   }
 
-  console.log('🚀 [自愈启动器] 正在检查客户端汉化状态...');
-  if (!isAsarPatched(asarPath)) {
-    console.log('⚡ 检测到官方版本更新（补丁已被覆盖），正在自动静默重新注入汉化...');
-    install(customPath);
-    console.log('✅ 自动修复注入完成！');
-  } else {
-    console.log('🟢 汉化补丁完好有效。');
-  }
+  console.log('🚀 [自愈启动器] 正在检查客户端汉化状态与版本...');
+  ensureLatestPatchBeforeLaunch(asarPath, customPath);
 
   console.log('🚀 正在启动 Antigravity 客户端...');
   const { spawn } = require('child_process');
@@ -2681,6 +2742,11 @@ if (require.main === module) {
       const synced = guardianCore.syncRuntimeFromDir(PROJECT_ROOT);
       console.log(`✅ 外置持久化运行中心已同步 (v${synced.version}): ${synced.runtimeDir}`);
       installPlugin();
+      const shortcutPath = guardianCore.getSelfHealingShortcutPath();
+      if (shortcutPath && fs.existsSync(shortcutPath)) {
+        const sc = guardianCore.createSelfHealingShortcut();
+        console.log(`✅ 已同步刷新桌面自愈快捷方式: ${sc.shortcutPath}`);
+      }
       break;
     }
     case 'create-shortcut': {
@@ -2739,6 +2805,8 @@ module.exports = {
   install,
   commitStagedSwap,
   applyStagedOnce,
+  ensureLatestPatchBeforeLaunch,
+  CURRENT_PLUS_VERSION,
   manualInstall,
   findVsCodeExtensionDir,
   isVsCodeExtensionPatched,

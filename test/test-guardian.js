@@ -150,3 +150,61 @@ test('ensureLegacyTranslationPreserved builds staged package for simulated newly
     else process.env.AGY_PLUS_HOME = prevPlus;
   }
 });
+
+test('ensureLatestPatchBeforeLaunch commits staged package first and auto-upgrades outdated plusVersion', () => {
+  const cli = require('../cli');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-launch-upgrade-'));
+  try {
+    const asarPath = path.join(tmpDir, 'app.asar');
+    const stagedPath = path.join(tmpDir, 'app.asar.staged');
+    const metaPath = path.join(tmpDir, '.antigravity_chinese_meta.json');
+    fs.writeFileSync(asarPath, 'dummy-asar');
+
+    // 场景 1：磁盘存在 app.asar.staged，即使当前 app.asar 已打过旧补丁，也必须优先原子提交 staged
+    fs.writeFileSync(stagedPath, 'dummy-staged');
+    fs.writeFileSync(metaPath, JSON.stringify({ patched: true, plusVersion: '3.7.1' }));
+    let stagedCalls = 0;
+    let installCalls = 0;
+    const r1 = cli.ensureLatestPatchBeforeLaunch(asarPath, null, {
+      currentVersion: '3.8.0',
+      isAsarPatched: () => true,
+      isProcessRunning: () => false,
+      applyStagedOnce: () => {
+        stagedCalls++;
+        fs.rmSync(stagedPath, { force: true });
+        fs.writeFileSync(metaPath, JSON.stringify({ patched: true, plusVersion: '3.8.0' }));
+        return { exitCode: 0, result: { status: 'applied' } };
+      },
+      install: () => { installCalls++; }
+    });
+    assert.equal(stagedCalls, 1);
+    assert.equal(installCalls, 0);
+    assert.equal(r1.action, 'staged_applied');
+
+    // 场景 2：无 staged，但已打补丁的 plusVersion 落后于 runtime 新版，必须自动触发升级 install
+    fs.writeFileSync(metaPath, JSON.stringify({ patched: true, plusVersion: '3.7.1' }));
+    const r2 = cli.ensureLatestPatchBeforeLaunch(asarPath, null, {
+      currentVersion: '3.8.0',
+      isAsarPatched: () => true,
+      isProcessRunning: () => false,
+      install: () => {
+        installCalls++;
+        fs.writeFileSync(metaPath, JSON.stringify({ patched: true, plusVersion: '3.8.0' }));
+      }
+    });
+    assert.equal(installCalls, 1);
+    assert.equal(r2.action, 'upgraded');
+
+    // 场景 3：版本已最新且无 staged，直接放行零开销启动
+    const r3 = cli.ensureLatestPatchBeforeLaunch(asarPath, null, {
+      currentVersion: '3.8.0',
+      isAsarPatched: () => true,
+      isProcessRunning: () => false,
+      install: () => { installCalls++; }
+    });
+    assert.equal(installCalls, 1);
+    assert.equal(r3.action, 'up_to_date');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
