@@ -384,6 +384,7 @@ function inspectSystemState(options = {}) {
   let stagedState = 'none';
   let stagedMeta = null;
   let hasBackup = false;
+  let installedPlusVersion = null;
 
   if (asarPath && fs.existsSync(asarPath)) {
     const resourcesDir = path.dirname(asarPath);
@@ -393,6 +394,12 @@ function inspectSystemState(options = {}) {
     clientVersion = readClientAppVersion(asarPath, { runtimeDir });
     asarFingerprint = computeFingerprint(asarPath);
     hasBackup = fs.existsSync(path.join(resourcesDir, 'app.asar.bak'));
+
+    const metaPath = path.join(resourcesDir, '.antigravity_chinese_meta.json');
+    const patchMeta = readJsonSafe(metaPath, null);
+    if (patchMeta && typeof patchMeta.plusVersion === 'string') {
+      installedPlusVersion = patchMeta.plusVersion;
+    }
 
     const stagedPath = path.join(resourcesDir, 'app.asar.staged');
     const stagedMetaPath = path.join(resourcesDir, 'app.asar.staged.meta.json');
@@ -406,26 +413,69 @@ function inspectSystemState(options = {}) {
     }
   }
 
-  // 读取词库统计与 Google 实时翻译本地持久化缓存条数
+  // 读取词库统计、内置斜杠命令描述统计与 Google 实时翻译本地配置/缓存
   let exactCount = 0;
   let patternCount = 0;
+  let slashCount = 0;
   const runtimeDict = readJsonSafe(path.join(runtimeDir, 'dict', 'zh-CN.json'));
   if (runtimeDict) {
     exactCount = Object.keys(runtimeDict.exact || {}).length;
     patternCount = Array.isArray(runtimeDict.patterns) ? runtimeDict.patterns.length : 0;
   }
+  const slashDict = readJsonSafe(path.join(runtimeDir, 'dict', 'scoped', 'builtin-slash-descriptions.json'));
+  if (slashDict && typeof slashDict === 'object') {
+    slashCount = Object.keys(slashDict).length;
+  }
 
+  const geminiHome = options.geminiHome || getGeminiHomeDir();
+  const liveCachePath = path.join(geminiHome, 'antigravity', 'i18n-live-cache.json');
+  const liveCfgPath = path.join(geminiHome, 'antigravity', 'i18n-live-config.json');
   let liveCacheCount = 0;
-  let liveEnabled = true;
-  const liveCache = readJsonSafe(path.join(getGeminiHomeDir(), 'antigravity', 'i18n-live-cache.json'));
-  if (liveCache && liveCache.entries) liveCacheCount = Object.keys(liveCache.entries).length;
-  const liveCfg = readJsonSafe(path.join(getGeminiHomeDir(), 'antigravity', 'i18n-live-config.json'));
-  if (liveCfg && typeof liveCfg.enabled === 'boolean') liveEnabled = liveCfg.enabled;
+  let liveCacheBytes = 0;
+  const liveCache = readJsonSafe(liveCachePath);
+  if (liveCache && liveCache.entries) {
+    liveCacheCount = Object.keys(liveCache.entries).length;
+    try { liveCacheBytes = fs.statSync(liveCachePath).size; } catch (_) {}
+  }
+  const liveCfgRaw = readJsonSafe(liveCfgPath, {});
+  const liveConfig = {
+    enabled: liveCfgRaw?.enabled !== false,
+    autoTranslatePluginDetails: liveCfgRaw?.autoTranslatePluginDetails !== false,
+    autoTranslateSlashCommands: liveCfgRaw?.autoTranslateSlashCommands !== false
+  };
+  const liveEnabled = liveConfig.enabled;
+
+  // 轻量只读探测本机 VS Code Antigravity 扩展状态
+  let vscodeState = { found: false, patched: false, version: null, extDir: null };
+  try {
+    const vscModPath = fs.existsSync(path.join(runtimeDir, 'core', 'vscode-patch.js'))
+      ? path.join(runtimeDir, 'core', 'vscode-patch.js')
+      : path.resolve(__dirname, 'vscode-patch.js');
+    const vscMod = require(vscModPath);
+    const extDir = typeof options.findVsCodeExtensionDir === 'function'
+      ? options.findVsCodeExtensionDir()
+      : vscMod.findVsCodeExtensionDir();
+    if (extDir && fs.existsSync(extDir)) {
+      const extPkg = readJsonSafe(path.join(extDir, 'package.json'), null);
+      vscodeState = {
+        found: true,
+        patched: Boolean(vscMod.isVsCodeExtensionPatched(extDir)),
+        version: extPkg?.version || null,
+        extDir
+      };
+    }
+  } catch (_) {}
 
   const runtimePkg = readJsonSafe(path.join(runtimeDir, 'package.json'));
   const currentPlusVersion = (runtimePkg && runtimePkg.version) || manifest.version || '0.0.0';
   const latestVersion = updateCache && updateCache.latestVersion ? updateCache.latestVersion : null;
   const hasOnlineUpdate = Boolean(latestVersion && compareSemver(latestVersion, currentPlusVersion) > 0);
+  const needsLocalUpgrade = Boolean(
+    patched &&
+    stagedState !== 'ready' &&
+    installedPlusVersion &&
+    compareSemver(currentPlusVersion, installedPlusVersion) > 0
+  );
 
   return {
     plusHome,
@@ -440,6 +490,8 @@ function inspectSystemState(options = {}) {
       fingerprint: asarFingerprint,
       running,
       patched,
+      installedPlusVersion,
+      needsLocalUpgrade,
       hasBackup,
       stagedState,
       stagedMeta
@@ -447,9 +499,13 @@ function inspectSystemState(options = {}) {
     dictionary: {
       exactCount,
       patternCount,
+      slashCount,
       liveCacheCount,
-      liveEnabled
+      liveCacheBytes,
+      liveEnabled,
+      liveConfig
     },
+    vscode: vscodeState,
     shortcut: {
       exists: fs.existsSync(getSelfHealingShortcutPath())
     },
@@ -671,10 +727,11 @@ function ensureLegacyTranslationPreserved(options = {}) {
   if (!state.client.found) {
     return { action: 'no_client', needsRestart: false, state };
   }
-  if (state.client.patched) {
+  const shouldRebuild = Boolean(options.force || state.client.needsLocalUpgrade);
+  if (state.client.patched && !shouldRebuild) {
     return { action: 'already_patched', needsRestart: false, state };
   }
-  if (state.client.stagedState === 'ready') {
+  if (state.client.stagedState === 'ready' && !options.force) {
     return { action: 'staged_already_ready', needsRestart: true, state };
   }
   if (!state.runtimeReady) {
@@ -688,12 +745,73 @@ function ensureLegacyTranslationPreserved(options = {}) {
     lastPreservedClientVersion: after.client.version || ''
   }, plusHome);
 
-  const needsRestart = !after.client.patched && after.client.stagedState === 'ready';
+  const needsRestart = after.client.stagedState === 'ready';
+  const action = needsRestart
+    ? (state.client.patched ? 'upgraded_staged' : 'legacy_staged_created')
+    : (after.client.patched ? 'patched_inline' : 'unknown');
   return {
-    action: after.client.patched ? 'patched_inline' : (needsRestart ? 'legacy_staged_created' : 'unknown'),
+    action,
     needsRestart,
     output,
     state: after
+  };
+}
+
+/**
+ * 原子更新实时翻译配置 (~/.gemini/antigravity/i18n-live-config.json)。
+ */
+function updateLiveTranslatorConfig(patch = {}, options = {}) {
+  const geminiHome = options.geminiHome || getGeminiHomeDir();
+  const cfgPath = path.join(geminiHome, 'antigravity', 'i18n-live-config.json');
+  const prev = readJsonSafe(cfgPath, {});
+  const next = {
+    enabled: prev?.enabled !== false,
+    autoTranslatePluginDetails: prev?.autoTranslatePluginDetails !== false,
+    autoTranslateSlashCommands: prev?.autoTranslateSlashCommands !== false,
+    ...(prev && typeof prev === 'object' ? prev : {})
+  };
+  for (const key of ['enabled', 'autoTranslatePluginDetails', 'autoTranslateSlashCommands']) {
+    if (typeof patch[key] === 'boolean') next[key] = patch[key];
+  }
+  writeJsonAtomic(cfgPath, next);
+  return { configPath: cfgPath, config: next };
+}
+
+/**
+ * 原子清空本机在线实时翻译缓存 (~/.gemini/antigravity/i18n-live-cache.json)。
+ */
+function clearLiveTranslatorCache(options = {}) {
+  const geminiHome = options.geminiHome || getGeminiHomeDir();
+  const cachePath = path.join(geminiHome, 'antigravity', 'i18n-live-cache.json');
+  const prev = readJsonSafe(cachePath, null);
+  const clearedCount = prev && prev.entries ? Object.keys(prev.entries).length : 0;
+  writeJsonAtomic(cachePath, { version: 1, updatedAt: Date.now(), entries: {} });
+  return { cachePath, clearedCount };
+}
+
+/**
+ * 一键管理本机 VS Code Antigravity 扩展汉化（install / restore）。
+ */
+function manageVsCodePatch(action, options = {}) {
+  const plusHome = options.plusHome || getPlusHomeDir();
+  const runtimeDir = getRuntimeDir(plusHome);
+  const vscModPath = fs.existsSync(path.join(runtimeDir, 'core', 'vscode-patch.js'))
+    ? path.join(runtimeDir, 'core', 'vscode-patch.js')
+    : path.resolve(__dirname, 'vscode-patch.js');
+  const vscMod = require(vscModPath);
+  const extDir = options.customExtDir || vscMod.findVsCodeExtensionDir();
+  if (!extDir) {
+    return { ok: false, error: '未检测到本机安装的 Google Antigravity VS Code 扩展。' };
+  }
+  const res = action === 'restore'
+    ? vscMod.restoreVsCodePatch(extDir)
+    : vscMod.installVsCodePatch(extDir);
+  return {
+    ok: Boolean(res && res.success),
+    action,
+    extDir,
+    message: res?.message || res?.error || '',
+    error: res?.success ? null : (res?.error || res?.message || '操作失败')
   };
 }
 
@@ -765,9 +883,13 @@ function scheduleGracefulRestart(options = {}) {
   const plusHome = options.plusHome || getPlusHomeDir();
   const runtimeDir = getRuntimeDir(plusHome);
   const runtimeCli = path.join(runtimeDir, 'cli.js');
+  const mode = options.mode === 'restore' ? 'restore' : 'apply';
   const state = inspectSystemState(options);
   if (!state.client.found || !state.client.asarPath) {
     throw new Error('未检测到本地 Antigravity 客户端。');
+  }
+  if (mode === 'restore' && !state.client.hasBackup) {
+    throw new Error('未找到官方纯净备份 app.asar.bak，为防止误损客户端已拒绝回滚。');
   }
 
   const asarPath = state.client.asarPath;
@@ -782,6 +904,7 @@ const { execSync, spawn } = require('child_process');
 const cli = require(${JSON.stringify(runtimeCli)});
 const asarPath = ${JSON.stringify(asarPath)};
 const exePath = ${JSON.stringify(appExePath)};
+const mode = ${JSON.stringify(mode)};
 
 function isRunningWin() {
   try {
@@ -817,7 +940,13 @@ const timer = setInterval(() => {
     clearInterval(timer);
     setTimeout(() => {
       try {
-        if (fs.existsSync(path.join(path.dirname(asarPath), 'app.asar.staged'))) {
+        if (mode === 'restore') {
+          const staged = path.join(path.dirname(asarPath), 'app.asar.staged');
+          const stagedMeta = path.join(path.dirname(asarPath), 'app.asar.staged.meta.json');
+          if (fs.existsSync(staged)) try { fs.unlinkSync(staged); } catch (_) {}
+          if (fs.existsSync(stagedMeta)) try { fs.unlinkSync(stagedMeta); } catch (_) {}
+          if (typeof cli.restore === 'function') cli.restore(asarPath);
+        } else if (fs.existsSync(path.join(path.dirname(asarPath), 'app.asar.staged'))) {
           cli.commitStagedSwap(asarPath, { maxAttempts: 12, retryDelayMs: 250 });
         }
       } catch (_) {}
@@ -925,6 +1054,9 @@ module.exports = {
   checkLatestRelease,
   applyOnlineUpdate,
   ensureLegacyTranslationPreserved,
+  updateLiveTranslatorConfig,
+  clearLiveTranslatorCache,
+  manageVsCodePatch,
   scheduleGracefulRestart,
   getSelfHealingShortcutPath,
   createSelfHealingShortcut,

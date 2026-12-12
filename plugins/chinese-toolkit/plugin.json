@@ -1,7 +1,7 @@
 {
   "name": "antigravity-chinese-toolkit",
-  "displayName": "Antigravity 中文汉化守护",
-  "description": "Antigravity 社区中文插件：内置「中文汉化守护」侧边栏驾驶舱（跨版本保持旧译、在线更新、重启提醒）与本地化交互规则",
-  "version": "3.9.0",
-  "author": "Antigravity Open Source Community"
+  "displayName": "Antigravity Plus 中文控制台",
+  "description": "Antigravity Chinese Plus 配套插件：内置「Plus 中文控制台」侧边栏驾驶舱（四维状态概览、双引擎实时翻译精细开关、自愈守护、VS Code 联动与一键安全回滚）与中文交互规范",
+  "version": "3.10.0",
+  "author": "Antigravity Chinese Plus Community"
 }

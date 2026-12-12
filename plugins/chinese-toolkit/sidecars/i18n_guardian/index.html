@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>中文汉化守护 · Antigravity Plus</title>
+  <title>Antigravity Plus · 中文汉化控制台</title>
   <script src="/preload.js"></script>
   <link rel="stylesheet" href="/styles.css">
 </head>
@@ -16,7 +16,8 @@
         <div class="brand-text">
           <div class="brand-row">
             <h1>Antigravity 汉化</h1>
-            <span id="plus-ver-badge" class="ver-pill">v3.6.3</span>
+            <span class="plus-badge">PLUS</span>
+            <span id="plus-ver-badge" class="ver-pill">v--</span>
           </div>
           <span id="top-subtitle" class="top-sub">正在检测当前状态…</span>
         </div>
@@ -34,14 +35,14 @@
       </div>
     </header>
 
-    <!-- 核心首屏：一眼看懂当前状态 + 唯一明确操作 -->
+    <!-- ① 核心首屏：一眼看懂当前状态 + 唯一明确主操作 -->
     <section id="hero-card" class="hero-card tone-neutral" aria-live="polite">
       <div class="hero-top">
         <div id="hero-badge" class="hero-badge">检测中</div>
         <span id="client-ver-chip" class="subtle-chip">客户端 --</span>
       </div>
       <h2 id="hero-title" class="hero-title">正在读取软件与汉化状态…</h2>
-      <p id="hero-desc" class="hero-desc">请稍候，正在核对本机词库与最新版本信息。</p>
+      <p id="hero-desc" class="hero-desc">正在核对本机词库、已装补丁版本与最新在线发布。</p>
 
       <!-- 更新日志摘要（仅发现新版时展开） -->
       <div id="release-box" class="release-box hidden">
@@ -52,10 +53,10 @@
         <div id="release-notes" class="release-notes"></div>
       </div>
 
-      <!-- 在线更新分步进度条（操作时可见） -->
+      <!-- 操作进度条 -->
       <div id="progress-box" class="progress-box hidden">
         <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
-        <div id="progress-text" class="progress-text">正在连接…</div>
+        <div id="progress-text" class="progress-text">正在处理…</div>
       </div>
 
       <div class="hero-actions">
@@ -65,17 +66,56 @@
       <div id="check-meta" class="check-meta">上次检查：--</div>
     </section>
 
-    <!-- 省心长期保护设置：全白话表达，零技术黑话 -->
+    <!-- ② Plus 四维实时能力面板（纯真实指标，零夸大） -->
+    <section class="metrics-grid" aria-label="Plus 核心状态概览">
+      <div class="metric-card">
+        <div class="metric-head">
+          <span class="metric-label">离线精译引擎</span>
+          <span id="dot-dict" class="status-dot dot-good"></span>
+        </div>
+        <div id="metric-dict-val" class="metric-val">--</div>
+        <div id="metric-dict-sub" class="metric-sub">精译词条 · 级联规则 · / 指令</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-head">
+          <span class="metric-label">实时翻译缓存</span>
+          <span id="dot-live" class="status-dot dot-good"></span>
+        </div>
+        <div id="metric-live-val" class="metric-val">--</div>
+        <div id="metric-live-sub" class="metric-sub">跨版本持久化复用</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-head">
+          <span class="metric-label">纯净基线与版本</span>
+          <span id="dot-backup" class="status-dot dot-neutral"></span>
+        </div>
+        <div id="metric-backup-val" class="metric-val">--</div>
+        <div id="metric-backup-sub" class="metric-sub">原版备份与已装补丁核对</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-head">
+          <span class="metric-label">多端与自愈入口</span>
+          <span id="dot-eco" class="status-dot dot-neutral"></span>
+        </div>
+        <div id="metric-eco-val" class="metric-val">--</div>
+        <div id="metric-eco-sub" class="metric-sub">桌面自愈图标 · VS Code</div>
+      </div>
+    </section>
+
+    <!-- ③ 双引擎与自愈守护控制 -->
     <section class="panel-card">
       <div class="panel-title-row">
-        <h2>省心长期保持</h2>
-        <span class="subtle-chip">官方更新不担心</span>
+        <h2>双引擎与自愈控制</h2>
+        <span class="subtle-chip">实时保存</span>
       </div>
 
       <label class="setting-row">
         <div class="setting-copy">
-          <div class="setting-name">软件升级后自动恢复中文</div>
-          <div class="setting-hint">官方自动更新覆盖软件后，悄悄用本机已存翻译先补回来，不必等新版发布</div>
+          <div class="setting-name">客户端升级后自动恢复中文</div>
+          <div class="setting-hint">官方覆盖更新后，自动套用本机持久化词库预构建补丁</div>
         </div>
         <span class="switch-wrap">
           <input type="checkbox" id="chk-auto-preserve" class="switch-input">
@@ -85,8 +125,8 @@
 
       <label class="setting-row">
         <div class="setting-copy">
-          <div class="setting-name">有新版汉化时自动提醒</div>
-          <div class="setting-hint">定期检查是否有新版本翻译，发现后会在上方卡片提示一键更新</div>
+          <div class="setting-name">自动检查 Plus 新版汉化</div>
+          <div class="setting-hint">后台轻量检测新版本发布并在顶部提示一键升级</div>
         </div>
         <span class="switch-wrap">
           <input type="checkbox" id="chk-auto-check" class="switch-input">
@@ -94,32 +134,74 @@
         </span>
       </label>
 
-      <div class="setting-row">
+      <label class="setting-row">
         <div class="setting-copy">
-          <div class="setting-name">扩展详情页动态实时翻译</div>
-          <div class="setting-hint" id="live-cache-hint">遇到词库未收录的插件介绍时自动翻译并本地记住</div>
+          <div class="setting-name">Google 免费动态实时翻译</div>
+          <div class="setting-hint" id="live-cache-hint">仅作用于扩展详情与未收录说明，绝不触碰聊天与代码</div>
         </div>
-        <button id="btn-toggle-live" class="btn-chip">已开启</button>
+        <span class="switch-wrap">
+          <input type="checkbox" id="chk-live-enabled" class="switch-input">
+          <span class="switch-track"></span>
+        </span>
+      </label>
+
+      <div id="live-sub-group" class="sub-settings">
+        <label class="setting-row sub-row">
+          <div class="setting-copy">
+            <div class="setting-name">插件详情页与 Markdown README 自动翻译</div>
+            <div class="setting-hint">保护代码块与命令参数，右下角支持一键切回原文</div>
+          </div>
+          <span class="switch-wrap">
+            <input type="checkbox" id="chk-live-plugins" class="switch-input">
+            <span class="switch-track"></span>
+          </span>
+        </label>
+
+        <label class="setting-row sub-row">
+          <div class="setting-copy">
+            <div class="setting-name"><code>/</code> 菜单未收录自定义技能说明兜底翻译</div>
+            <div class="setting-hint">系统内置指令走离线词库，其余技能按需翻译并缓存</div>
+          </div>
+          <span class="switch-wrap">
+            <input type="checkbox" id="chk-live-slash" class="switch-input">
+            <span class="switch-track"></span>
+          </span>
+        </label>
       </div>
 
       <div class="setting-row">
         <div class="setting-copy">
           <div class="setting-name">桌面「中文自愈启动」图标</div>
-          <div class="setting-hint" id="shortcut-desc">从此图标打开，若官方刚升级会先 1 秒自动修复中文再启动</div>
+          <div class="setting-hint" id="shortcut-desc">从此图标打开，自动校验新版补丁与官方覆盖后启动</div>
         </div>
-        <button id="btn-toggle-shortcut" class="btn-chip">添加图标</button>
+        <button id="btn-toggle-shortcut" class="btn-chip">添加到桌面</button>
       </div>
     </section>
 
-    <!-- 默认折叠的高级与网络选项，不打扰日常使用 -->
+    <!-- ④ 折叠的高级工具：VS Code 联动、镜像加速、缓存清理、诊断导出与安全回滚 -->
     <details class="panel-card advanced-details">
       <summary class="advanced-summary">
-        <span>网络加速与高级工具</span>
+        <span>VS Code 联动、网络加速与维护工具</span>
         <span class="chevron" aria-hidden="true">▾</span>
       </summary>
       <div class="advanced-body">
-        <div class="mirror-block">
-          <div class="setting-name">下载源加速</div>
+        <!-- VS Code 扩展联动 -->
+        <div class="tool-block">
+          <div class="tool-head">
+            <div>
+              <div class="setting-name">VS Code Antigravity 扩展汉化</div>
+              <div id="vscode-desc" class="setting-hint">正在探测本机 VS Code 扩展…</div>
+            </div>
+            <div class="tool-inline-actions">
+              <button id="btn-vscode-install" class="btn-secondary btn-sm hidden">安装/更新</button>
+              <button id="btn-vscode-restore" class="btn-secondary btn-sm hidden">还原英文</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 下载源加速 -->
+        <div class="tool-block">
+          <div class="setting-name">在线更新下载源加速</div>
           <div class="mirror-presets" id="mirror-presets">
             <button type="button" class="preset-pill" data-mirror="">直连 GitHub</button>
             <button type="button" class="preset-pill" data-mirror="https://ghfast.top/">ghfast 加速</button>
@@ -131,9 +213,26 @@
           </div>
         </div>
 
-        <div class="adv-actions">
-          <button id="btn-preserve-legacy" class="btn-secondary btn-sm">用当前词库重新生成补丁</button>
-          <button id="btn-force-online" class="btn-secondary btn-sm">重新下载覆盖最新汉化</button>
+        <!-- 本地维护动作 -->
+        <div class="tool-block">
+          <div class="setting-name">补丁与缓存维护</div>
+          <div class="adv-actions">
+            <button id="btn-preserve-legacy" class="btn-secondary btn-sm">重生成本地补丁</button>
+            <button id="btn-force-online" class="btn-secondary btn-sm">强制下载最新覆盖</button>
+            <button id="btn-clear-cache" class="btn-secondary btn-sm">清空实时翻译缓存</button>
+            <button id="btn-copy-diag" class="btn-secondary btn-sm">复制脱敏诊断</button>
+          </div>
+        </div>
+
+        <!-- 安全回滚区 -->
+        <div class="tool-block danger-block">
+          <div class="tool-head">
+            <div>
+              <div class="setting-name">还原为官方英文原版</div>
+              <div id="restore-desc" class="setting-hint">使用纯净备份 app.asar.bak 优雅重启并无损回滚</div>
+            </div>
+            <button id="btn-restore-english" class="btn-danger btn-sm">还原英文</button>
+          </div>
         </div>
 
         <div id="tech-summary" class="tech-summary">正在汇总运行环境详情…</div>
@@ -144,15 +243,15 @@
   <!-- 轻提示 Toast -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <!-- 更新完成自动弹出的重启确认框 -->
+  <!-- 通用操作确认框（用于重启、清缓存、回滚原版） -->
   <div id="restart-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="restart-modal-title">
     <div class="modal-card">
       <h3 id="restart-modal-title">汉化已准备好，是否立即重启？</h3>
       <p id="restart-modal-message">
-        点击「立即重启」将通知窗口正常保存退出，几秒内自动替换并重新打开中文版 Antigravity（如有未保存文件会弹窗提醒您）。
+        点击确认后将通知窗口正常保存退出，几秒内自动替换并重新打开中文版 Antigravity（如有未保存文件会弹窗提醒您）。
       </p>
       <div class="modal-actions">
-        <button id="btn-modal-later" class="btn-secondary">稍后手动重启</button>
+        <button id="btn-modal-later" class="btn-secondary">取消</button>
         <button id="btn-modal-restart" class="btn-primary">立即重启软件</button>
       </div>
     </div>

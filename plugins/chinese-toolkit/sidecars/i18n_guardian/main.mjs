@@ -157,13 +157,16 @@ app.api('/api/check-update', async () => {
   };
 }, 'POST');
 
-app.api('/api/preserve-legacy', async () => {
+app.api('/api/preserve-legacy', async (data = {}) => {
   if (busyTask) {
     return { ok: false, error: '已有任务正在执行中，请稍候…' };
   }
   busyTask = 'preserving';
   try {
-    const res = guardianCore.ensureLegacyTranslationPreserved({ plusHome: getPlusHome() });
+    const res = guardianCore.ensureLegacyTranslationPreserved({
+      plusHome: getPlusHome(),
+      force: Boolean(data.force),
+    });
     lastAutoPreserve = {
       at: Date.now(),
       action: res.action,
@@ -179,7 +182,7 @@ app.api('/api/preserve-legacy', async () => {
       lastAutoPreserve,
     };
   } catch (err) {
-    return { ok: false, error: err?.message || '构建旧版兼容汉化包失败' };
+    return { ok: false, error: err?.message || '构建兼容汉化包失败' };
   } finally {
     busyTask = null;
   }
@@ -211,10 +214,11 @@ app.api('/api/online-update', async (data = {}) => {
   }
 }, 'POST');
 
-app.api('/api/request-restart', () => {
+app.api('/api/request-restart', (data = {}) => {
   try {
-    const scheduled = guardianCore.scheduleGracefulRestart({ plusHome: getPlusHome() });
-    return { ok: true, ...scheduled };
+    const mode = data?.mode === 'restore' ? 'restore' : 'apply';
+    const scheduled = guardianCore.scheduleGracefulRestart({ plusHome: getPlusHome(), mode });
+    return { ok: true, mode, ...scheduled };
   } catch (err) {
     return { ok: false, error: err?.message || '调度重启失败' };
   }
@@ -250,15 +254,47 @@ app.api('/api/shortcut', (data = {}) => {
 
 app.api('/api/live-cache/toggle', (data = {}) => {
   try {
-    const cfgDir = join(getGeminiHome(), 'antigravity');
-    const cfgPath = join(cfgDir, 'i18n-live-config.json');
-    const prev = readJsonSafe(cfgPath, { enabled: true });
-    const nextEnabled = typeof data.enabled === 'boolean' ? data.enabled : !(prev?.enabled !== false);
-    mkdirSync(cfgDir, { recursive: true });
-    writeFileSync(cfgPath, JSON.stringify({ ...(prev || {}), enabled: nextEnabled }, null, 2), 'utf8');
-    return { ok: true, enabled: nextEnabled, ...resolveSnapshot() };
+    const stateBefore = guardianCore.inspectSystemState({ plusHome: getPlusHome() });
+    const prevEnabled = stateBefore.dictionary?.liveEnabled !== false;
+    const nextEnabled = typeof data.enabled === 'boolean' ? data.enabled : !prevEnabled;
+    const res = guardianCore.updateLiveTranslatorConfig({ enabled: nextEnabled }, { geminiHome: getGeminiHome() });
+    return { ok: true, enabled: res.config.enabled, config: res.config, ...resolveSnapshot() };
   } catch (err) {
     return { ok: false, error: err?.message || '切换实时翻译状态失败' };
+  }
+}, 'POST');
+
+app.api('/api/live-config', (data = {}) => {
+  try {
+    const res = guardianCore.updateLiveTranslatorConfig(data, { geminiHome: getGeminiHome() });
+    return { ok: true, config: res.config, ...resolveSnapshot() };
+  } catch (err) {
+    return { ok: false, error: err?.message || '保存实时翻译配置失败' };
+  }
+}, 'POST');
+
+app.api('/api/live-cache/clear', () => {
+  try {
+    const res = guardianCore.clearLiveTranslatorCache({ geminiHome: getGeminiHome() });
+    return { ok: true, clearedCount: res.clearedCount, ...resolveSnapshot() };
+  } catch (err) {
+    return { ok: false, error: err?.message || '清空实时翻译缓存失败' };
+  }
+}, 'POST');
+
+app.api('/api/vscode', (data = {}) => {
+  if (busyTask) {
+    return { ok: false, error: '已有任务正在执行中，请稍候…' };
+  }
+  busyTask = 'vscode';
+  try {
+    const action = data?.action === 'restore' ? 'restore' : 'install';
+    const res = guardianCore.manageVsCodePatch(action, { plusHome: getPlusHome() });
+    return { ...res, ...resolveSnapshot() };
+  } catch (err) {
+    return { ok: false, error: err?.message || '操作 VS Code 扩展失败' };
+  } finally {
+    busyTask = null;
   }
 }, 'POST');
 

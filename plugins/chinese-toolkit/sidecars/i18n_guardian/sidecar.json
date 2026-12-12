@@ -3,7 +3,7 @@
   "args": ["--no-warnings", "main.mjs"],
   "restart_policy": "always",
   "display_name": "中文汉化守护",
-  "description": "查看 Antigravity 中文化与外置持久热加载状态；官方客户端升级后自动保留并预注入旧版词库，支持在线检查/一键更新 Plus 新版并弹窗请求优雅重启。",
+  "description": "Antigravity Plus 中文控制台：四维实时状态概览、双引擎实时翻译精细开关与缓存管理、客户端升级自动保留旧译、在线一键更新、VS Code 扩展联动与安全回滚英文原版。",
   "has_web_ui": true,
   "agent_permissions": {
     "allows_user_interactions": true

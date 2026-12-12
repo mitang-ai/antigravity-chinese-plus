@@ -19,6 +19,7 @@ const filesToCheck = [
   'core/vscode-patch.js',
   'core/live-translate-main.js',
   'core/live-translator.js',
+  'plugins/chinese-toolkit/sidecars/i18n_guardian/app.js',
   'tools/sync-radar.js',
   'tools/release-diff.js',
   'tools/pr-preflight.js',

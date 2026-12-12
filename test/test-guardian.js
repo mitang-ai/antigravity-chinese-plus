@@ -208,3 +208,113 @@ test('ensureLatestPatchBeforeLaunch commits staged package first and auto-upgrad
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Plus console helpers manage granular live-translator config, cache clearing and local upgrade detection', async t => {
+  const tmpPlus = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-plus-console-'));
+  const tmpGemini = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-gemini-console-'));
+  const tmpApp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-app-console-'));
+  t.after(async () => {
+    await safeRmDir(tmpPlus);
+    await safeRmDir(tmpGemini);
+    await safeRmDir(tmpApp);
+  });
+
+  guardian.syncRuntimeFromDir(REPO_ROOT, { plusHome: tmpPlus });
+
+  // 1. 实时翻译精细配置读写与缓存清空
+  const cacheDir = path.join(tmpGemini, 'antigravity');
+  fs.mkdirSync(cacheDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(cacheDir, 'i18n-live-cache.json'),
+    JSON.stringify({ version: 1, entries: { 'Hello plugin': '你好插件', 'Second item': '第二项' } })
+  );
+  const cfg1 = guardian.updateLiveTranslatorConfig(
+    { enabled: true, autoTranslatePluginDetails: false, autoTranslateSlashCommands: true },
+    { geminiHome: tmpGemini }
+  );
+  assert.deepEqual(cfg1.config, {
+    enabled: true,
+    autoTranslatePluginDetails: false,
+    autoTranslateSlashCommands: true
+  });
+
+  // 2. 客户端已装补丁 plusVersion 落后于运行中心版本时，inspectSystemState 应标出 needsLocalUpgrade = true
+  const mockAsar = path.join(tmpApp, 'resources', 'app.asar');
+  fs.mkdirSync(path.dirname(mockAsar), { recursive: true });
+  fs.writeFileSync(mockAsar, 'mock-patched-asar');
+  fs.writeFileSync(
+    path.join(path.dirname(mockAsar), '.antigravity_chinese_meta.json'),
+    JSON.stringify({ patched: true, plusVersion: '3.7.0' })
+  );
+
+  const state = guardian.inspectSystemState({
+    plusHome: tmpPlus,
+    geminiHome: tmpGemini,
+    customPath: mockAsar,
+    findAsarPath: () => mockAsar,
+    isAsarPatched: () => true,
+    isProcessRunning: () => true,
+    findVsCodeExtensionDir: () => null
+  });
+  assert.equal(state.client.installedPlusVersion, '3.7.0');
+  assert.equal(state.client.needsLocalUpgrade, true);
+  assert.equal(state.dictionary.liveCacheCount, 2);
+  assert.ok(state.dictionary.liveCacheBytes > 0);
+  assert.ok(state.dictionary.slashCount >= 10);
+  assert.equal(state.dictionary.liveConfig.autoTranslatePluginDetails, false);
+  assert.equal(state.dictionary.liveConfig.autoTranslateSlashCommands, true);
+
+  // 3. 清空缓存应原子归零并返回清除条数
+  const cleared = guardian.clearLiveTranslatorCache({ geminiHome: tmpGemini });
+  assert.equal(cleared.clearedCount, 2);
+  const afterClear = guardian.inspectSystemState({
+    plusHome: tmpPlus,
+    geminiHome: tmpGemini,
+    customPath: mockAsar,
+    findAsarPath: () => mockAsar,
+    isAsarPatched: () => true,
+    isProcessRunning: () => true,
+    findVsCodeExtensionDir: () => null
+  });
+  assert.equal(afterClear.dictionary.liveCacheCount, 0);
+
+  // 4. 缺失纯净备份 app.asar.bak 时，安全回滚必须拒绝执行
+  assert.throws(
+    () => guardian.scheduleGracefulRestart({
+      plusHome: tmpPlus,
+      mode: 'restore',
+      customPath: mockAsar,
+      findAsarPath: () => mockAsar,
+      isAsarPatched: () => true
+    }),
+    /app\.asar\.bak/
+  );
+});
+
+test('manageVsCodePatch installs and restores a simulated VS Code extension cleanly', async t => {
+  const tmpPlus = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-plus-vsc-'));
+  const tmpExt = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-ext-vsc-'));
+  t.after(async () => {
+    await safeRmDir(tmpPlus);
+    await safeRmDir(tmpExt);
+  });
+
+  const pkg = {
+    name: 'google-antigravity',
+    publisher: 'google',
+    version: '1.14.0',
+    description: "Bring Google's agent-first development platform to Visual Studio Code.",
+    contributes: { commands: [{ command: 'antigravity.openSettings', title: 'Open Antigravity Settings' }] }
+  };
+  const extJs = 'class D{renderWebviewHtml(w,s,u,o){w.html="<iframe>"+u+"</iframe>";}}exports.activate=function(){};';
+  fs.writeFileSync(path.join(tmpExt, 'package.json'), JSON.stringify(pkg, null, 2));
+  fs.writeFileSync(path.join(tmpExt, 'extension.js'), extJs);
+
+  const installed = guardian.manageVsCodePatch('install', { plusHome: tmpPlus, customExtDir: tmpExt });
+  assert.equal(installed.ok, true);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(tmpExt, 'package.json'), 'utf8')).contributes.commands[0].title, '打开 Antigravity 设置');
+
+  const restored = guardian.manageVsCodePatch('restore', { plusHome: tmpPlus, customExtDir: tmpExt });
+  assert.equal(restored.ok, true);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(tmpExt, 'package.json'), 'utf8')).contributes.commands[0].title, 'Open Antigravity Settings');
+});
