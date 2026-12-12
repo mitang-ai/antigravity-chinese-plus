@@ -509,5 +509,12 @@
   "Save rule to always allow using this MCP tool?": "保存规则以始终允许使用此 MCP 工具？",
   "Allow using this MCP tool?": "允许使用此 MCP 工具？",
   "Save rule to always allow access to this resource?": "保存规则以始终允许访问此资源？",
-  "Allow access to this resource?": "允许访问此资源？"
+  "Allow access to this resource?": "允许访问此资源？",
+  "Disabled by your organization": "已被您的组织停用",
+  "Hosted remote agents are disabled by your organization administrator.": "您的组织管理员已停用托管的远程智能体。",
+  "This service is disabled by your organization administrator.": "您的组织管理员已停用此服务。",
+  "Unable to verify organization policy": "无法验证组织策略",
+  "Hosted remote agents are temporarily unavailable because your organization policy could not be verified. Please try again.": "无法验证组织策略，托管的远程智能体暂时不可用。请重试。",
+  "No models are enabled by your organization policy. Contact your administrator to allow models.": "您的组织策略未启用任何模型。请联系管理员开放模型使用权限。",
+  "Run commands in sandbox; ask before sensitive operations.": "在沙箱中运行命令，执行敏感操作前请求批准。"
 }

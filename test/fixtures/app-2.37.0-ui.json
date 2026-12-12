@@ -3,14 +3,23 @@
     "version": "Antigravity App 2.37.0",
     "platform": "Windows x64",
     "sha256": "110e74988a8684d678b77d2bdea5ac2c49da0759a1cf051761ad05000af613a6",
-    "scope": "Model selector plan upgrade groups and footers, View Usage low-quota warning panel, dragged links and sidebar conversation mentions, chat plugin suggestion cards, and plugin sign-in unavailability fallback. DOM fixtures verify tier/model/plugin/mention title preservation alongside composed labels."
+    "scope": "Model plan and quota controls, drag-in link captions, plugin policies and sign-in, tool permissions, permission prompts and plan progress. DOM fixtures cover composed labels and dynamic content."
   },
   "ui": [
-    "Best of N Models",
-    "No models available",
+    "Search settings",
+    "MCP tools",
+    "Plugin permissions",
+    "Changes plugins can make without asking.",
+    "Allowed by you",
+    "Nothing is always allowed. You'll be asked before this plugin makes changes.",
+    "Included with plugin",
+    "These come with the plugin and can't be revoked.",
+    "File access rules",
+    "Waiting for user input",
+    "Yes, allow this time",
+    "Yes, and always allow in this conversation",
+    "Yes, and always allow",
     "Not available on your plan",
-    ", not available, opens in your browser",
-    " (opens in your browser)",
     "Upgrade for access",
     "Higher limits on AI Pro",
     "Start paid Pro for Argon & Neon",
@@ -18,95 +27,31 @@
     "Upgrade to AI Ultra",
     "Upgrade for highest rate limits",
     "Upgrade",
-    "Usage",
-    "View Usage",
-    "Refreshing...",
-    "No quota information available.",
-    "Daily limit",
-    "Weekly limit",
     "View plans",
-    "Suggested plugin:",
-    "Plugins are unavailable until your organization's policy loads.",
+    "No models available",
+    "No quota information available.",
+    "Refreshing...",
+    "Resolving link…",
+    "Open conversation",
+    "Open linked conversation",
     "Plugins are disabled by your organization.",
     "The plugin marketplace is disabled by your organization.",
-    "Couldn't load the suggested plugin.",
-    "The suggested plugin isn't in the marketplace.",
-    "Disabled. Open the plugin page to finish setup.",
-    "Sign in to finish setting up this plugin.",
-    "Sign in",
-    "Sign in needed",
     "Sign-in is currently unavailable.",
     "Try again",
     "Checking access...",
-    "Resolving link…",
-    "Search settings",
-    "Allowed by you",
-    "Nothing is always allowed. You'll be asked before this plugin makes changes.",
-    "Included with plugin",
-    "These come with the plugin and can't be revoked.",
-    "Open conversation",
-    "Open linked conversation"
+    "Suggested plugin:"
   ],
   "preserve": [
-    {
-      "text": "Repo",
-      "kind": "composed",
-      "reason": "Translate the sidebar grouping choice and selected summary, preserving a repository or workspace named Repo."
-    },
-    {
-      "text": "step-plan-chip",
-      "kind": "technical",
-      "reason": "Scope counts and the accessibility label to the plan control."
-    },
-    {
-      "text": "ask-question-option-text",
-      "kind": "technical",
-      "reason": "Scope approval templates to the permission question and keep the full command intact."
-    },
-    {
-      "text": "(tell the agent what to do instead)",
-      "kind": "composed",
-      "reason": "Translate the fixed refusal placeholder only in the permission form."
-    },
-    {
-      "text": "model-selector-plan-locked-item",
-      "kind": "technical",
-      "reason": "Protect the first child model name inside locked plan items while keeping upgrade accessibility hints localized."
-    },
-    {
-      "text": "model-selector-plan-name",
-      "kind": "technical",
-      "reason": "Preserve tier and account-supplied subscription names verbatim."
-    },
-    {
-      "text": "Starter Quota",
-      "kind": "technical",
-      "reason": "Keep the official tier name Starter Quota aligned with account views."
-    },
-    {
-      "text": "model-quota-panel",
-      "kind": "technical",
-      "reason": "Scope comma-joined quota reset translations while preserving unknown group names."
-    },
-    {
-      "text": "plugin-suggestion-card",
-      "kind": "technical",
-      "reason": "Limit card description translation inside chat suggestions to verified fixed setup status strings and official descriptions."
-    },
-    {
-      "text": "plugin-suggestion-card-unavailable",
-      "kind": "technical",
-      "reason": "Render organization policy and marketplace unavailability explanations cleanly in chat."
-    },
-    {
-      "text": "context-scope-mention",
-      "kind": "technical",
-      "reason": "Protect dragged conversation and link pill titles inside quotable mention containers."
-    },
-    {
-      "text": "entity-pill",
-      "kind": "technical",
-      "reason": "Preserve entity and dragged link display titles verbatim when rendered without data-uri."
-    }
+    { "text": "Repo", "kind": "composed", "reason": "Translate the sidebar grouping choice and selected summary, preserving a repository or workspace named Repo." },
+    { "text": "step-plan-chip", "kind": "technical", "reason": "Scope counts and the accessibility label to the plan control." },
+    { "text": "ask-question-option-text", "kind": "technical", "reason": "Scope approval templates to the permission question and keep the full command intact." },
+    { "text": "(tell the agent what to do instead)", "kind": "composed", "reason": "Translate the fixed refusal placeholder only in the permission form." },
+    { "text": "model-selector-plan-locked-item", "kind": "technical", "reason": "Retain model names and badges; translate the fixed accessibility suffix." },
+    { "text": "model-selector-plan-name", "kind": "technical", "reason": "Keep server-supplied plan names and localize only the built-in Starter Quota caption." },
+    { "text": "% left", "kind": "composed", "reason": "Reorder the percentage as one display value in the quota panel." },
+    { "text": "model-quota-panel", "kind": "technical", "reason": "Keep arbitrary backend quota group names while translating window labels and reset durations." },
+    { "text": "Daily limit", "kind": "composed", "reason": "Translate built-in daily quota window label only after React Fiber provenance verification inside model-quota-panel." },
+    { "text": "plugin-suggestion-card", "kind": "technical", "reason": "Translate card chrome and verified official descriptions inside messages while preserving plugin names and unverified errors." },
+    { "text": "context-scope-mention", "kind": "technical", "reason": "Protect URI-less inline mention pills and translate only the pending Resolving link… caption." }
   ]
 }

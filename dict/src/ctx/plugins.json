@@ -642,5 +642,16 @@
   "Enter your server hostname to continue to OAuth sign-in.": "输入您的服务器主机名以继续 OAuth 登录。",
   "Enter your server URL to continue to OAuth sign-in.": "输入您的服务器 URL 以继续 OAuth 登录。",
   "Managed by an automation": "由自动化任务管理",
-  "Managed by a plugin": "由插件管理"
+  "Managed by a plugin": "由插件管理",
+  "Collapse Plugins": "折叠插件列表",
+  "Expand Plugins": "展开插件列表",
+  "Plugins are disabled by your organization. Built-in plugins remain active.": "您的组织已停用插件。内置插件仍可使用。",
+  "Review contents": "审查内容",
+  "Could not load plugin panels": "无法加载插件面板",
+  "Could not load plugin panels.": "无法加载插件面板。",
+  "Could not load the plugin panel.": "无法加载此插件面板。",
+  "Could not start the plugin panel.": "无法启动此插件面板。",
+  "Installed plugins sync across your desktop and remote sessions.": "已安装的插件会在桌面端和远程会话之间同步。",
+  "Added plugins are available in new conversations and sync across your desktop and remote sessions.": "添加的插件可在新会话中使用，并会在桌面端和远程会话之间同步。",
+  "Added plugins are available on your next message and sync across your desktop and remote sessions.": "发送下一条消息时即可使用添加的插件，插件会在桌面端和远程会话之间同步。"
 }

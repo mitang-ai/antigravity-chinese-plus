@@ -440,6 +440,8 @@
     'plugin-permission-name': 1,
     'plugin-permission-default-row': 1,
     'plugin-hook-list': 1,
+    'plugin-sidebar-sortable-item': 1,
+    'plugin-sidebar-drag-overlay': 1,
     'plugin-suggested-prompt-row': 1
   };
   var CONTENT_CLASSES = {
@@ -477,7 +479,9 @@
     if (testId) {
       if (testId === 'model-selector-trigger' ||
           testId === 'model-selector-item' ||
+          testId === 'model-selector-custom-item' ||
           testId === 'model-selector-orchestrator' ||
+          testId === 'model-selector-effort-group-row' ||
           testId === 'model-selector-effort-option' ||
           testId === 'model-selector-effort-group' ||
           testId === 'orchestrator-picker-row' ||
@@ -490,7 +494,7 @@
       return true;
     }
     return elem.hasAttribute('data-effort') ||
-      // The grouped row renders the effort label and model badge as siblings.
+      // Older grouped rows lack a row test ID and put the model name first.
       (elem.classList.contains('agy-overlay-item') &&
         elem.firstElementChild?.firstElementChild?.getAttribute('data-testid') === 'model-selector-effort-group');
   }
@@ -620,12 +624,22 @@
     if (el.isContentEditable || el.getAttribute('contenteditable') === '' ||
         el.getAttribute('contenteditable') === 'true' || el.getAttribute('contenteditable') === 'plaintext-only') return true;
     if (isModelSelectorBoundary(el)) return true;
+    // 网页标题或插件侧边栏条目可能与菜单动作同名，需原样保护
+    if (el.tagName === 'BUTTON' && el.getAttribute('data-tab-id')?.startsWith('browser__')) return true;
+    if (el.hasAttribute('data-sidecar-id') && el.hasAttribute('data-entry-key')) return true;
     if (el.tagName === 'STRONG' && isPermissionChoiceText(el.parentElement)) return true;
     if (el.matches('[data-testid="permission-trigger-command"] > span.font-mono') ||
         (el.matches('p.px-1[class~="pb-0.5"].text-secondary-foreground.leading-relaxed') && isPermissionQuestion(el))) return true;
 
+    if (testId?.startsWith('conversation-project-') || testId === 'gemini-api-key-error' ||
+        (testId === 'api-keys-status-badge' && el.getAttribute('role') === 'status') ||
+        (el.matches('button[title^="Open "]') && el.closest('[title="Open side-by-side view"], [title="打开并排视图"]'))) return true;
     if (isMentionResultContent(el, testId) || isSearchResultContent(el) || isNewTabResultContent(testId) ||
         isEnvironmentSettingsContent(el, testId)) return true;
+    if (el.matches('span[data-titled="true"]') &&
+        el.parentElement?.getAttribute('data-testid') === 'conversation-navigator-group-card-header') return true;
+    if (el.matches('span.min-w-0.truncate.text-secondary-foreground') &&
+        el.closest('[data-testid="conversation-navigator-group-card"]')) return true;
     if (el.classList.contains('agy-hover-label') && el.matches(newTabItemRows + ' > span.agy-hover-label')) return true;
     if (el.matches('span.truncate') &&
         el.closest('[data-site][data-testid="browser-site-data-site"], [data-site][data-testid="browser-site-data-chrome-site"]')) return true;
@@ -769,7 +783,10 @@
   function isTimestampUi(el) {
     if (!el || el.nodeType !== 1 || el.tagName !== 'SPAN' || !el.hasAttribute('data-screenshot-volatile')) return false;
     return (el.hasAttribute('data-tooltip-id') && el.classList.contains('whitespace-nowrap')) ||
-      (el.classList.contains('tabular-nums') && !!el.closest('[data-testid="conversation-row-sidebar"]'));
+      (el.classList.contains('tabular-nums') && (
+        !!el.closest('[data-testid="conversation-row-sidebar"]') ||
+        (el.classList.contains('text-right') && !!el.closest('[data-testid="fast-pick-viewport"] [data-item-id]')
+          ?.querySelector('[data-testid="palette-conversation-icon"]'))));
   }
 
   function isUserMessageClock(el) {
@@ -1120,8 +1137,80 @@
     return null;
   }
 
+  function translateWeeklyQuotaExhaustion(text) {
+    var exhausted = text.match(/^You have hit your weekly limit, it (?:refreshes|will refresh) in (.+?)\. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\.$/);
+    var deferred = text.match(/^You have hit your weekly limit, the 5-hour limit does not currently apply\. Your weekly limit will fully refresh in (.+?)\.$/);
+    var duration = exhausted?.[1] ?? deferred?.[1];
+    if (!duration) return null;
+
+    duration = duration.replace(/(\d+)\s*(days?|hours?|minutes?|seconds?|[dhms])(?![a-z])/gi, function (_, amount, unit) {
+      return amount + ' ' + { d: '天', h: '小时', m: '分钟', s: '秒' }[unit[0].toLowerCase()];
+    }).replace(/,\s*/g, ' ');
+    if (!/^(?:\d+\s*(?:天|小时|分钟|秒)\s*)+$/.test(duration)) return null;
+
+    if (exhausted) return '您已用完每周额度，将在 ' + duration +
+      '后刷新。若您使用支持此功能的付费套餐，可在此期间使用 AI 积分，或升级到更高档位的套餐。';
+    return '您已用完每周额度，5 小时额度暂不适用。每周额度将在 ' + duration + '后完全刷新。';
+  }
+
+  function translateNavigatorTurnCount(text) {
+    return text.replace(/(^|· |, )(\d+) turns?$/, '$1$2 轮');
+  }
+
+  function translatePendingAnnouncement(text) {
+    var pending = text.match(/^Message pending(?:\. (\d[\d,]*) messages pending)?(?:\. (Sends after the current step|Waiting for agent to stop|Agent is idle(?:\. Use Send all or cancel)?))?\.?$/);
+    if (pending) {
+      var status = {
+        'Sends after the current step': '当前步骤结束后发送。',
+        'Waiting for agent to stop': '正在等待智能体停止。',
+        'Agent is idle': '智能体当前空闲。',
+        'Agent is idle. Use Send all or cancel': '智能体当前空闲。请选择全部发送或取消。'
+      };
+      return '有 ' + (pending[1] || '1') + ' 条消息待发送。' + (status[pending[2]] || '');
+    }
+    var unsent = text.match(/^(\d[\d,]*) pending messages? not sent(\. Use Send all or cancel)?\.?$/);
+    return unsent ? '有 ' + unsent[1] + ' 条待发送的消息未发出。' + (unsent[2] ? '请选择全部发送或取消。' : '') : null;
+  }
+
   function translateUiText(text, el) {
+    if (el?.id === 'a11y-live-announcer-polite' && el.parentElement?.id === 'a11y-live-announcer') {
+      var announcement = translatePendingAnnouncement(text);
+      if (announcement) return announcement;
+    }
+    if (text.startsWith('Topic: ') && el?.matches('[data-find-ignore="true"][id]') &&
+        el.previousElementSibling?.getAttribute('aria-describedby') === el.id &&
+        el.closest('[data-testid="side-question-tab-composer"]')) return '主题：' + text.slice(7);
     var testId = el && el.getAttribute('data-testid');
+    if (el?.classList.contains('tabular-nums') &&
+        el.parentElement?.getAttribute('data-testid') === 'conversation-navigator-group-card-header') {
+      return translateNavigatorTurnCount(text);
+    }
+    if (text === 'restore_page' && el?.matches('.google-symbols[aria-hidden="true"]') &&
+        el.closest('[data-testid="fast-pick-viewport"] [data-item-id="reopenClosedAuxTab"]')) return '\u21b6';
+    var forkOriginPrefix = 'Forked from ';
+    if (text.startsWith(forkOriginPrefix) && el?.matches('span.truncate') &&
+        el.closest('[data-hover-card-popup]') &&
+        el.previousElementSibling?.querySelector(':scope > .google-symbols')?.textContent === 'fork_left') {
+      return '分叉自 ' + text.slice(forkOriginPrefix.length);
+    }
+    if (testId === 'settings-search-empty' && text.startsWith('No settings match “') && text.endsWith('”')) {
+      return '未找到与“' + text.slice('No settings match “'.length, -1) + '”匹配的设置';
+    }
+    if (testId === 'api-keys-status-badge' && text === 'Changes take effect after relaunching Antigravity.') {
+      return '重新启动 Antigravity 后生效。';
+    }
+    if (text.endsWith(' is minimized') && el?.parentElement?.getAttribute('data-testid') === 'computer-live-state-minimized') {
+      return text.slice(0, -' is minimized'.length) + ' 已最小化';
+    }
+    if (text.startsWith('Saved Gemini API key ending in ') && el?.closest('[data-testid="api-keys-form"]')) {
+      return '已保存的 Gemini API 密钥，末尾为 ' + text.slice('Saved Gemini API key ending in '.length);
+    }
+    if ((text === 'Add' || text === 'to use Gemini models at API pricing for chats on this computer.') &&
+        el?.closest('[data-testid="api-keys-section"]') &&
+        el.querySelector(':scope > a[href="https://aistudio.google.com/apikey"], ' +
+          ':scope > span > a[href="https://aistudio.google.com/apikey"]')) {
+      return text === 'Add' ? '添加' : '，在此电脑上使用 Gemini 模型对话并按 API 价格计费。';
+    }
     if (Object.hasOwn(voicePickerLabels, text) && el?.closest('[data-testid="voice-picker"]')) {
       return voicePickerLabels[text];
     }
@@ -1177,6 +1266,11 @@
       '[data-testid="model-selector-upgrade-for-access"], [data-testid="model-selector-plan-footer"], [data-testid="model-quota-plan-footer"]')) {
       if (text === ', not available, opens in your browser') return '，当前方案不可用，将在浏览器中打开';
       if (text === '(opens in your browser)') return '（将在浏览器中打开）';
+    }
+    if (text.startsWith('You have hit your weekly limit, ') &&
+        el?.matches('span.text-sm.text-muted-foreground.whitespace-pre-wrap') &&
+        el.closest('[data-testid="models-quota-section"]')) {
+      return translateWeeklyQuotaExhaustion(text) ?? translateSingleUnit(text);
     }
     if (/^\d+% left$/.test(text) && el?.closest('[data-testid="model-quota-panel"]')) {
       return '剩余 ' + text.slice(0, -5);
@@ -1492,6 +1586,18 @@
     return true;
   }
 
+  // 切换项目时 React 独立更新数字与百分比文本节点，仅交由词库翻译单位而保留宿主数值节点
+  function isSplitTokenCounter(el) {
+    if (el.tagName !== 'SPAN' || !el.classList.contains('text-muted-foreground')) return false;
+    var parts = el.childNodes;
+    if (parts.length === 3 || parts.length === 4) {
+      return readOriginalText(parts[0]) === '(' && readOriginalText(parts[2]) === ' tokens)';
+    }
+    return (parts.length === 6 || parts.length === 7) && readOriginalText(parts[1]) === ' / ' &&
+      (readOriginalText(parts[parts.length - 3]) || '').trim() === 'tokens (' &&
+      readOriginalText(el.lastChild) === '%)';
+  }
+
   function translateContextTokenCount(el) {
     if (el?.tagName !== 'SPAN' || !el.classList.contains('text-muted-foreground') ||
         el.childNodes.length > 5 || !el.closest('[data-testid="context-usage-panel"]')) return false;
@@ -1789,22 +1895,11 @@
     return false;
   }
 
-  function hasSuggestionSignInControl(card) {
-    if (hasSuggestionBadge(card, 'Sign in needed')) return true;
-    var buttons = card.querySelectorAll('button');
-    for (var i = 0; i < buttons.length; i++) {
-      if (readOriginalElementText(buttons[i]) === 'Sign in') return true;
-    }
-    return false;
-  }
-
   function isPluginSuggestionCardTextCandidate(trimmed) {
     return Object.hasOwn(PLUGIN_CARD_UNAVAILABLE_MESSAGES, trimmed) ||
       Object.hasOwn(PLUGIN_SUGGESTION_BADGE_LABELS, trimmed) ||
       trimmed === 'Suggested plugin:' ||
-      trimmed === 'Retry' ||
-      trimmed === 'Disabled. Open the plugin page to finish setup.' ||
-      trimmed === 'Sign in to finish setting up this plugin.';
+      trimmed === 'Retry';
   }
 
   function translatePluginSuggestionCardText(node) {
@@ -1839,14 +1934,6 @@
         (parent.tagName === 'BUTTON' || parent.matches('span.pointer-events-none, [class*="rounded"]')) &&
         !parent.closest('p[role="alert"], div.font-medium.text-foreground.truncate')) {
       localized = translateSingleUnit(trimmed);
-    } else if (parent.matches('div.text-sm.text-muted-foreground.truncate') &&
-        parent.closest('[data-testid="customization-card"]') &&
-        !hasSuggestionBadge(container, 'Blocked')) {
-      if (trimmed === 'Disabled. Open the plugin page to finish setup.' && hasSuggestionBadge(container, 'Disabled')) {
-        localized = translateSingleUnit(trimmed);
-      } else if (trimmed === 'Sign in to finish setting up this plugin.' && hasSuggestionSignInControl(container)) {
-        localized = translateSingleUnit(trimmed);
-      }
     }
     if (!localized) {
       if (edit?.scope === 'plugin-suggestion-card') restoreLocalizedText(node);
@@ -1921,8 +2008,36 @@
     return handled;
   }
 
+  function queuedCancelLabel(value) {
+    if (value === 'Cancel Sending Message') return '取消发送消息';
+    var prefix = 'Cancel sending message: ';
+    return value?.startsWith(prefix) ? '取消发送消息：' + value.slice(prefix.length) : null;
+  }
+
+  function translateProtectedControl(el) {
+    if (translateSideQuestionOriginAttributes(el)) return true;
+    var translated;
+    if (el.tagName === 'BUTTON' && el.parentElement?.getAttribute('data-testid') === 'queued-decorators' &&
+        el.closest('[data-testid="user-input-step"]') && !el.closest('[data-markdown-root], .prose, [contenteditable="true"]')) {
+      translated = queuedCancelLabel(readOriginalAriaLabel(el));
+    } else if (el.hasAttribute('data-lexical-editor') && el.matches('[role="textbox"], [role="combobox"]')) {
+      var label = readOriginalAriaLabel(el);
+      var composer = el.closest('[data-testid="subagent-tab-composer"], [data-testid="side-question-tab-composer"]');
+      if (composer && getElementTranslationMode(composer) === 2) {
+        if (composer.getAttribute('data-testid') === 'subagent-tab-composer') {
+          if (label === 'Message subagent') translated = '向子智能体发送消息';
+          else if (label?.startsWith('Message ')) translated = '向 ' + label.slice(8) + ' 发送消息';
+        } else if (label === 'Side question message') translated = '旁路提问消息';
+        else if (label === 'Ask a side question') translated = '发起旁路提问';
+      }
+    }
+    if (!translated) return false;
+    writeLocalizedAttribute(el, 'aria-label', translated);
+    return true;
+  }
+
   function restoreProtectedSubtree(el) {
-    if (!translateSideQuestionOriginAttributes(el) && !translatePluginSuggestionCardAttributes(el)) restoreLocalizedAttributes(el);
+    if (!translateProtectedControl(el) && !translatePluginSuggestionCardAttributes(el)) restoreLocalizedAttributes(el);
     var walker = doc.createTreeWalker(el, root.NodeFilter.SHOW_ELEMENT | root.NodeFilter.SHOW_TEXT);
     var node = walker.nextNode();
     while (node) {
@@ -1937,7 +2052,7 @@
           restoreLocalizedText(node);
         }
       }
-      else if (!translateSideQuestionOriginAttributes(node) && !translatePluginSuggestionCardAttributes(node) &&
+      else if (!translateProtectedControl(node) && !translatePluginSuggestionCardAttributes(node) &&
           !attributeEdits.get(node)?.title?.officialPluginDescription) {
         restoreLocalizedAttributes(node);
       }
@@ -2371,7 +2486,7 @@
       }
       var modelSelectorLabel = getLocalizedModelSelectorLabel(el);
       if (work) {
-        if (!modelSelectorLabel && !translateSideQuestionOriginAttributes(el) &&
+        if (!modelSelectorLabel && !translateProtectedControl(el) &&
             !translatePluginSuggestionCardAttributes(el)) {
           if (attributeEdits.has(el)) restoreLocalizedAttributes(el);
         }
@@ -2387,9 +2502,9 @@
       return;
     }
     var translateOwnContent = translationMode === 2;
-    var sideQuestionOrigin = translateSideQuestionOriginAttributes(el);
+    var protectedControl = translateProtectedControl(el);
     var pluginCardAttr = translatePluginSuggestionCardAttributes(el);
-    if ((!translateOwnContent && !sideQuestionOrigin && !pluginCardAttr) || attributeEdits.get(el)?.title?.officialPluginDescription) restoreLocalizedAttributes(el);
+    if ((!translateOwnContent && !protectedControl && !pluginCardAttr) || attributeEdits.get(el)?.title?.officialPluginDescription) restoreLocalizedAttributes(el);
 
     // 同一轮扫描中，已处理的元素跳过
     if (scanId) el._agyScanId = scanId;
@@ -2436,7 +2551,10 @@
             (attr === 'aria-label' ? translateBrowserAndContextAccessibility(val, el) : null) ??
             translateMarketplaceCategory(val, el) ?? translateFeaturedAttribute(val, attr, el) ?? translateSingleUnit(val)
           );
-          if (attr === 'title' && val === 'New Side Question' && isSideQuestionDraftTitle(el)) {
+          if ((attr === 'placeholder' && testId === 'gemini-api-key-input' && val !== 'Enter API key') ||
+              (attr === 'aria-label' && testId === 'computer-live-viewport-frame')) {
+            trans = null;
+          } else if (attr === 'title' && val === 'New Side Question' && isSideQuestionDraftTitle(el)) {
             trans = '新建旁路提问';
           } else if ((attr === 'title' || attr === 'aria-label') && isToolSummary(val, el)) {
             trans = translateToolSummary(val);
@@ -2444,6 +2562,20 @@
             trans = translateUiText(val, el);
           } else if (attr === 'aria-label' && el.getAttribute('data-testid') === 'step-plan-chip') {
             trans = translateStepPlan(val);
+          } else if (attr === 'aria-label' && testId === 'side-panel-tab-audio-toggle') {
+            trans = val.replace(/^(Mute|Unmute) (.+)$/s, function (_, action, title) {
+              return action === 'Mute' ? '将标签页“' + title + '”静音' : '取消标签页“' + title + '”的静音';
+            });
+          } else if (attr === 'aria-label' && el.tagName === 'BUTTON' &&
+              el.parentElement?.getAttribute('data-testid') === 'queued-decorators') {
+            trans = queuedCancelLabel(val);
+          } else if (attr === 'aria-label' && testId === 'conversation-navigator-group') {
+            trans = translateNavigatorTurnCount(val);
+          } else if (attr === 'aria-label' &&
+              (testId === 'conversation-navigator-turn' || testId === 'conversation-navigator-card')) {
+            var turnPosition = val.match(/^(Turn|Go to turn) (\d+ of \d+)$/);
+            var positionLabel = turnPosition && translateSingleUnit(turnPosition[2]);
+            if (positionLabel) trans = (turnPosition[1] === 'Turn' ? '' : '跳转到') + positionLabel;
           } else if (attr === 'aria-label' && testId?.startsWith('voice-picker-') &&
               el.closest('[data-testid="voice-picker"]')) {
             if ((testId === 'voice-picker-prev' && val === 'Previous voice') ||
@@ -2581,7 +2713,7 @@
         }
         cur = cur.nextSibling;
       }
-      if (allText) {
+      if (allText && !isSplitTokenCounter(el)) {
         var combinedText = '';
         for (var tc = first; tc; tc = tc.nextSibling) {
           combinedText += readOriginalText(tc) || '';
@@ -2688,9 +2820,11 @@
   var observedDocumentPath = doc && doc.location ? doc.location.pathname : '';
   var pendingNodeSet = typeof Set !== 'undefined' ? new Set() : null;
   var scanJobs = [];
-  // 下拉菜单可通过 portal 挂载在设置面板外层，需一并纳入首帧前景选择器
+  // 菜单、浮层与对话框可通过 portal 挂载在设置面板外层，一并纳入首帧前景调度
   var foregroundSelector = '.settings-modal-container, [data-testid="model-selector-panel"], ' +
-    '[data-testid="model-quota-panel"], [data-select-popup]';
+    '[data-testid="model-quota-panel"], [data-select-popup], [data-popover-popup], ' +
+    '.agy-overlay[role="menu"], .agy-dialog[role="dialog"], [data-testid="voice-picker"], ' +
+    '[data-testid="fast-pick-viewport"]';
   var pendingForeground = new Set();
   var foregroundJobs = [];
   var rafScheduled = false;

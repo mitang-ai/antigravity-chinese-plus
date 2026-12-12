@@ -8,11 +8,14 @@
  * 3. 深层 props/scopeItem 变更经 queueMicrotask 合并防抖，避免单次渲染触发事件风暴。
  * @param {Record<string, {source: string, translation: string}>} descriptions 内置斜杠命令描述词典
  */
-function installBuiltinSlashDescriptionSourceCheck(descriptions) {
+function installBuiltinSlashDescriptionSourceCheck(descriptions, allowedOrigins) {
   const protocol = window.location && window.location.protocol;
   const hostname = window.location && window.location.hostname;
+  const origin = window.location && window.location.origin;
   const isLocalHost = hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]';
-  if (protocol !== 'vscode-webview:' && !((protocol === 'https:' || protocol === 'http:') && isLocalHost)) return;
+  const isAllowedForwarded = Array.isArray(allowedOrigins) && typeof origin === 'string' &&
+    (protocol === 'https:' || protocol === 'http:') && allowedOrigins.indexOf(origin) !== -1;
+  if (protocol !== 'vscode-webview:' && !((protocol === 'https:' || protocol === 'http:') && isLocalHost) && !isAllowedForwarded) return;
 
   const observedProps = typeof WeakMap === 'function' ? new WeakMap() : null;
   const observedDevtoolsHooks = typeof WeakSet === 'function' ? new WeakSet() : null;
