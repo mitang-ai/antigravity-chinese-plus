@@ -90,7 +90,7 @@ function installModelQuotaSourceCheck(allowedOrigins) {
   function hasValidCommittedRoot(fiber) {
     var top = getCommittedRoot(fiber);
     if (top.tag === 3 && top.stateNode) installRootCommitHook(top);
-    return top.tag !== 3 || top.stateNode?.current === top;
+    return top.tag === 3 && top.stateNode?.current === top;
   }
 
   function findQuotaRowFiber(fiber) {
@@ -152,7 +152,7 @@ function installModelQuotaSourceCheck(allowedOrigins) {
     var verified = false;
     for (var i = 0; fiber && i < 2; i++, fiber = fiber.alternate) {
       if (!hasValidCommittedRoot(fiber)) continue;
-      if (fiber.stateNode && fiber.stateNode !== row) return false;
+      if (fiber.stateNode !== row) return false;
       if (!isQuotaFiberVerified(fiber, payload)) return false;
       verified = true;
     }

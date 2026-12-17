@@ -1,6 +1,6 @@
 {
   "name": "antigravity-chinese-plus",
-  "version": "3.10.0",
+  "version": "3.11.0",
   "description": "Google Antigravity 中文汉化增强版 (Plus)：双引擎中文化、极速正则分桶引擎、内置斜杠指令翻译、侧边栏 Plus 控制台与跨版本自愈守护",
   "main": "cli.js",
   "homepage": "https://github.com/mitang-ai/antigravity-chinese-plus#readme",

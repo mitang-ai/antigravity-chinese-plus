@@ -3,11 +3,13 @@
 function installOfficialPluginDescriptionSourceCheck(descriptions, allowedOrigins) {
   const protocol = window.location && window.location.protocol;
   const hostname = window.location && window.location.hostname;
+  const port = window.location && window.location.port;
   const origin = window.location && window.location.origin;
-  const isLocalHost = hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]';
+  const isDesktopLoopback = window.top === window && hostname === '127.0.0.1' &&
+    (protocol === 'https:' || (protocol === 'http:' && !!port));
   const isAllowedForwarded = Array.isArray(allowedOrigins) && typeof origin === 'string' &&
     (protocol === 'https:' || protocol === 'http:') && allowedOrigins.indexOf(origin) !== -1;
-  if (protocol !== 'vscode-webview:' && !((protocol === 'https:' || protocol === 'http:') && isLocalHost) && !isAllowedForwarded) return;
+  if (protocol !== 'vscode-webview:' && !isDesktopLoopback && !isAllowedForwarded) return;
 
   function hasCatalogOrigin(origin, entry) {
     const marketplace = entry.marketplace ?? 'antigravity-plugins-official';
@@ -50,26 +52,26 @@ function installOfficialPluginDescriptionSourceCheck(descriptions, allowedOrigin
           props.action?.props?.forceDisabled) {
         return false;
       }
-      if ((props.to === '/customizations/marketplaces/$marketplace/plugins/$pluginId' ||
-          props.to === '/customizations/plugins/$pluginId') &&
-          hasCatalogOrigin(props.search, entry)) {
-        return true;
+      const isPluginRoute = props.to === '/customizations/marketplaces/$marketplace/plugins/$pluginId' ||
+        props.to === '/customizations/plugins/$pluginId';
+      // 当前卡片本身已携带明确目录或 ID 时，直接以此为准，严禁在冲突时回退到祖先列表或 Hook
+      if (props.search && (props.search.marketplace || props.search.id)) {
+        return isPluginRoute && hasCatalogOrigin(props.search, entry);
       }
       for (let cursor = owner.return; cursor; cursor = cursor.return) {
         const hostProps = cursor.memoizedProps;
         const single = hostProps?.plugin || hostProps?.installedPlugin;
-        if (single && hasInstalledOrigin(single, entry) && single.description === source &&
-            (single.displayName || single.name) === props.name) {
-          return true;
+        if (single) {
+          return hasInstalledOrigin(single, entry) && single.description === source &&
+            (single.displayName || single.name) === props.name;
         }
         const plugins = hostProps?.plugins || hostProps?.installedPlugins;
         if (Array.isArray(plugins)) {
-          const matches = plugins.filter(plugin =>
-            plugin?.name === entry.plugin && (plugin.displayName || plugin.name) === props.name);
-          if (matches.length === 1 && hasInstalledOrigin(matches[0], entry) && matches[0].description === source) {
-            return true;
-          }
-          return false;
+          const matches = owner.key
+            ? plugins.filter(plugin => (plugin?.path || plugin?.name) === owner.key)
+            : [];
+          return matches.length === 1 && hasInstalledOrigin(matches[0], entry) &&
+            matches[0].description === source && (matches[0].displayName || matches[0].name) === props.name;
         }
         const catalog = hostProps?.catalogEntry;
         if (catalog) {
@@ -78,19 +80,29 @@ function installOfficialPluginDescriptionSourceCheck(descriptions, allowedOrigin
         }
         if (cursor.stateNode === suggestionCard && cursor.return?.memoizedState) {
           let hook = cursor.return.memoizedState;
+          let seenSource = false;
           for (let h = 0; hook && h < 24; h++, hook = hook.next) {
             const val = hook.memoizedState;
             const plugin = val?.plugin || (val?.$typeName === 'exa.language_server_pb.Plugin' ? val : null);
-            if (plugin && hasInstalledOrigin(plugin, entry) && plugin.description === source &&
-                (plugin.displayName || plugin.name) === props.name) {
-              return true;
+            if (plugin) {
+              seenSource = true;
+              if (hasInstalledOrigin(plugin, entry) && plugin.description === source &&
+                  (plugin.displayName || plugin.name) === props.name) {
+                return true;
+              }
+              return false;
             }
             const ce = val?.catalogEntry || (val?.kind?.case === 'plugin' ? val : null);
-            if (ce && ce.kind?.case === 'plugin' && ce.description === source &&
-                hasCatalogOrigin(ce, entry) && (ce.displayName || ce.name || entry.plugin) === props.name) {
-              return true;
+            if (ce) {
+              seenSource = true;
+              if (ce.kind?.case === 'plugin' && ce.description === source &&
+                  hasCatalogOrigin(ce, entry) && (ce.displayName || ce.name || entry.plugin) === props.name) {
+                return true;
+              }
+              return false;
             }
           }
+          if (seenSource) return false;
         }
       }
       return false;
