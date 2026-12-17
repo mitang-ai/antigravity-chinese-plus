@@ -184,6 +184,7 @@ function getI18nBundleScript() {
   const { installOfficialPluginDescriptionSourceCheck } = require('./official-plugin-description-source');
   const { installBuiltinSlashDescriptionSourceCheck } = require('./builtin-slash-command-source');
   const { installModelQuotaSourceCheck } = require('./model-quota-source');
+  const { installUiSourceChecks } = require('./ui-source-checks');
 
   const dictContent = fs.existsSync(dictPath) ? fs.readFileSync(dictPath, 'utf-8') : '{}';
   const pluginDescriptions = fs.existsSync(pluginDescPath) ? fs.readFileSync(pluginDescPath, 'utf-8') : '{}';
@@ -204,6 +205,7 @@ function getI18nBundleScript() {
     (${installOfficialPluginDescriptionSourceCheck})(window.__AGY_I18N_DATA__.officialPluginDescriptions, __agyAllowedOrigins);
     (${installBuiltinSlashDescriptionSourceCheck})(window.__AGY_I18N_DATA__.builtinSlashDescriptions, __agyAllowedOrigins);
     (${installModelQuotaSourceCheck})(__agyAllowedOrigins);
+    (${installUiSourceChecks})(true);
     ${runtimeContent}
   } catch(e) {
     console.error('[AGY-i18n] Runtime Injection Error:', e);

@@ -6,16 +6,16 @@
 
 # Google Antigravity Chinese Plus
 
-**Full-Stack Simplified Chinese Enhanced Edition · Targets Antigravity App `2.41.1` & VS Code Extension `1.14.0`**
+**Full-Stack Simplified Chinese Enhanced Edition · Targets Antigravity App `2.41.2` & VS Code Extension `1.14.0`**
 
 <p>
   <a href="https://github.com/mitang-ai/antigravity-chinese-plus/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mitang-ai/antigravity-chinese-plus/ci.yml?branch=main&amp;label=CI&amp;logo=github" alt="CI Status"></a>
-  <img src="https://img.shields.io/badge/Version-v3.11.0-2563eb" alt="Version v3.11.0">
-  <img src="https://img.shields.io/badge/Antigravity_App-2.41.1-10b981" alt="Targets Antigravity 2.41.1">
+  <img src="https://img.shields.io/badge/Version-v3.12.0-2563eb" alt="Version v3.12.0">
+  <img src="https://img.shields.io/badge/Antigravity_App-2.41.2-10b981" alt="Targets Antigravity 2.41.2">
   <img src="https://img.shields.io/badge/Dict-5%2C937_Exact_%7C_486_Rules-7c3aed" alt="5937 exact entries and 486 rules">
   <img src="https://img.shields.io/badge/Slash_Menu-50%C3%97_Fewer_Events-f59e0b" alt="50x fewer cross-isolation events">
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-475569" alt="Supported Platforms">
-  <img src="https://img.shields.io/badge/Tests-15_Suites%20%7C%2045_Audits-0d9488" alt="15 Test Suites and 45 Audit Checks">
+  <img src="https://img.shields.io/badge/Tests-16_Suites%20%7C%2045_Audits-0d9488" alt="16 Test Suites and 45 Audit Checks">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748b" alt="MIT License"></a>
 </p>
 
@@ -76,7 +76,7 @@ Starting with `v3.8.1`, Plus overhauled its runtime engine to eliminate slash-me
 
 | Surface | Mechanism | Scope & Guardrails |
 | --- | --- | --- |
-| Settings, sidebar, permissions, model picker, Swarm hive | Static exact dict + bucketed regexes | **5,937** exact entries & **486** rules covering App `2.41.1` plan/quota refresh, upload limits, MCP org policies, settings import & desktop HTTP Hub descriptions |
+| Settings, sidebar, permissions, model picker, Swarm hive, Google Cloud Apps | Static exact dict + bucketed regexes + scoped frame injection | **5,937** exact entries & **486** rules covering App `2.41.2` Google Cloud Apps page, local sidebar subtitle, plan/quota refresh, upload limits, MCP org policies & desktop HTTP Hub descriptions |
 | `/` slash commands, model quota, official plugin cards | Zero-hijack React Fiber verification | Verifies system command / built-in window / official catalog ID; preserves verbatim user prose & third-party descriptions |
 | Native menus, tray, disconnected & device dialogs | Electron main-process patches | Covers `menu`, `ipcHandlers`, `disconnectedPage`, `deviceChooser`, `signInCallback` |
 | Plugin/skill detail pages & Markdown READMEs | Free Google Translate + local cache | Protects `<pre>` and inline `<code>`; granular console toggles, cache clear & bottom-right Original toggle |
@@ -197,10 +197,10 @@ Open the Plus Sidecar Console → Advanced Tools → Restore Upstream English, o
 
 ## Verification, Tooling & Upstream Attribution
 
-- **Verification Summary (Windows x64 · Antigravity App `2.41.1` / `2.40.0` / `2.39.0` / `2.38.0`–`2.32.1`)**:
+- **Verification Summary (Windows x64 · Antigravity App `2.41.2` / `2.41.1` / `2.40.0` / `2.39.0`–`2.32.1`)**:
   - `npm run build:dict`: Builds **5,937** exact entries and **486** regex rules into [dict/zh-CN.json](dict/zh-CN.json) and [dist/zh-CN.bundle.json](dist/zh-CN.bundle.json) with duplicate-key and duplicate-pattern gates.
-  - `npm test` (aggregating 15 test suites): Runs syntax lint (including console UI scripts), golden UI verification, JSDOM user-content isolation, Swarm hive isolation, bucketed performance benchmarks, ASAR backup/upgrade lifecycle, VS Code proxy & forwarded-origin checks, live-translator tests, and Plus Console guardian tests (`test-guardian.js`), followed by 45 static consistency checks in `tools/ultimate-consistency-audit.js`.
-  - Inspection records: [2.41.1](docs/maintenance/antigravity-2.41.1.md) · [2.40.1](docs/maintenance/antigravity-2.40.1.md) · [2.40.0](docs/maintenance/antigravity-2.40.0.md) · [2.39.0](docs/maintenance/antigravity-2.39.0.md). macOS, Linux, and remote VS Code forwarded-origin coverage consists of automated regressions and generated-bundle verification.
+  - `npm test` (aggregating 16 test suites): Runs syntax lint (including console UI scripts), golden UI verification, JSDOM user-content isolation, Swarm hive & Google Cloud Apps isolation (`test-apps.js`), bucketed performance benchmarks, ASAR backup/upgrade lifecycle, VS Code proxy & forwarded-origin checks, live-translator tests, and Plus Console guardian tests (`test-guardian.js`), followed by 45 static consistency checks in `tools/ultimate-consistency-audit.js`.
+  - Inspection records: [2.41.2](docs/maintenance/antigravity-2.41.2.md) · [2.41.1](docs/maintenance/antigravity-2.41.1.md) · [2.40.1](docs/maintenance/antigravity-2.40.1.md) · [2.40.0](docs/maintenance/antigravity-2.40.0.md). macOS, Linux, and remote VS Code forwarded-origin coverage consists of automated regressions and generated-bundle verification.
 
 ```bash
 npm run build:dict   # Compile layered dictionaries under dict/src/

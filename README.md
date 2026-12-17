@@ -6,16 +6,16 @@
 
 # Google Antigravity Chinese Plus
 
-**面向重度中文用户的全链路本地化增强版 · 适配 Antigravity App `2.41.1` & VS Code 扩展 `1.14.0`**
+**面向重度中文用户的全链路本地化增强版 · 适配 Antigravity App `2.41.2` & VS Code 扩展 `1.14.0`**
 
 <p>
   <a href="https://github.com/mitang-ai/antigravity-chinese-plus/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mitang-ai/antigravity-chinese-plus/ci.yml?branch=main&amp;label=CI&amp;logo=github" alt="CI 构建状态"></a>
-  <img src="https://img.shields.io/badge/Version-v3.11.0-2563eb" alt="当前版本 v3.11.0">
-  <img src="https://img.shields.io/badge/Antigravity_App-2.41.1-10b981" alt="适配 Antigravity 2.41.1">
+  <img src="https://img.shields.io/badge/Version-v3.12.0-2563eb" alt="当前版本 v3.12.0">
+  <img src="https://img.shields.io/badge/Antigravity_App-2.41.2-10b981" alt="适配 Antigravity 2.41.2">
   <img src="https://img.shields.io/badge/Dict-5%2C937_Exact_%7C_486_Rules-7c3aed" alt="5937 精确词条与 486 组规则">
   <img src="https://img.shields.io/badge/Slash_Menu-50%C3%97_Fewer_Events-f59e0b" alt="斜杠菜单跨隔离事件降低 50 倍">
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-475569" alt="支持平台 Windows macOS Linux">
-  <img src="https://img.shields.io/badge/Tests-15_Suites%20%7C%2045_Audits-0d9488" alt="15 套测试与 45 项一致性审计">
+  <img src="https://img.shields.io/badge/Tests-16_Suites%20%7C%2045_Audits-0d9488" alt="16 套测试与 45 项一致性审计">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748b" alt="MIT 开源协议"></a>
 </p>
 
@@ -76,7 +76,7 @@
 
 | 界面区域 / 场景 | 处理机制 | 覆盖说明与安全守卫 |
 | --- | --- | --- |
-| 设置、侧栏、权限、模型选择器、Swarm 蜂巢图 | 离线精确词典 + 首字符分桶正则 | **5,937 条**精确词条 + **486 组**规则；完整适配 2.41.1 方案与额度刷新、上传限制、MCP 组织策略、设置导入及桌面 HTTP 插件市场简介 |
+| 设置、侧栏、权限、模型选择器、Swarm 蜂巢图、Google Cloud 应用页 | 离线精确词典 + 首字符分桶正则 + 作用域 Frame 注入 | **5,937 条**精确词条 + **486 组**规则；完整适配 2.41.2 Google Cloud 应用页、会话侧栏本机副标题、方案与额度刷新、上传限制、MCP 组织策略及桌面 HTTP 插件市场简介 |
 | `/` 斜杠指令菜单、模型额度、官方插件卡片 | React Fiber 零侵入真源校验 | 精确核验系统内置指令 / 内置周期 / 官方目录 ID；同文用户正文与第三方作者简介 100% 保留原文 |
 | 原生菜单、托盘、断连页、设备与登录页 | Electron 主进程壳层补丁 | 覆盖应用菜单、右键上下文菜单、`disconnectedPage`、`deviceChooser`、`signInCallback` |
 | 扩展市场详情页、示例提示词与技能 README | Google 免费实时翻译 + 本地持久化 | 保护 `<pre>` 与行内 `<code>`；支持控制台分项开关、缓存清空与右下角一键切回原文 |
@@ -206,10 +206,10 @@ Windows 文件锁禁止直接覆盖运行中的 `app.asar`。会话内运行会�
 
 ## 质量保证、工程工具链与维护记录
 
-- **全链路自动化验证（Windows x64 · Antigravity App `2.41.1` / `2.40.0` / `2.39.0` / `2.38.0`–`2.32.1`）**：
+- **全链路自动化验证（Windows x64 · Antigravity App `2.41.2` / `2.41.1` / `2.40.0` / `2.39.0`–`2.32.1`）**：
   - `npm run build:dict`：编译产出 **5,937** 条精确词条与 **486** 组级联正则（[dict/zh-CN.json](dict/zh-CN.json) & [dist/zh-CN.bundle.json](dist/zh-CN.bundle.json)），内置同文件重复键、重复正则与捕获组守恒门禁。
-  - `npm test`（**聚合 15 套自动化测试**）：涵盖语法编译门禁（含控制台脚本）、UI 黄金语义、JSDOM 内容隔离边界、Swarm 蜂巢图隔离、极速分桶与斜杠菜单性能基准、ASAR 升级与断电回滚生命周期、VS Code 微代理与远程转发来源校验、Google 实时翻译及 Plus 控制台守护测试（`test-guardian.js`），串联 `tools/ultimate-consistency-audit.js`（45 项静态一致性审计）。
-  - 维护与清单核验记录：[2.41.1 维护记录](docs/maintenance/antigravity-2.41.1.md) · [2.40.1 维护记录](docs/maintenance/antigravity-2.40.1.md) · [2.40.0 维护记录](docs/maintenance/antigravity-2.40.0.md) · [2.39.0 维护记录](docs/maintenance/antigravity-2.39.0.md)。`macOS`、`Linux` 及远程 VS Code 转发覆盖范围为跨平台自动化回归与生成包验证。
+  - `npm test`（**聚合 16 套自动化测试**）：涵盖语法编译门禁（含控制台脚本）、UI 黄金语义、JSDOM 内容隔离边界、Swarm 蜂巢图与 Google Cloud 应用页隔离（`test-apps.js`）、极速分桶与斜杠菜单性能基准、ASAR 升级与断电回滚生命周期、VS Code 微代理与远程转发来源校验、Google 实时翻译及 Plus 控制台守护测试（`test-guardian.js`），串联 `tools/ultimate-consistency-audit.js`（45 项静态一致性审计）。
+  - 维护与清单核验记录：[2.41.2 维护记录](docs/maintenance/antigravity-2.41.2.md) · [2.41.1 维护记录](docs/maintenance/antigravity-2.41.1.md) · [2.40.1 维护记录](docs/maintenance/antigravity-2.40.1.md) · [2.40.0 维护记录](docs/maintenance/antigravity-2.40.0.md)。`macOS`、`Linux` 及远程 VS Code 转发覆盖范围为跨平台自动化回归与生成包验证。
   - **macOS 应用内更新说明**：Apple Silicon 上汉化重签若导致增量更新验签失败，退出后从 [官方下载](https://antigravity.google/download) 覆盖安装完整版再重新运行汉化即可。
 
 <details>

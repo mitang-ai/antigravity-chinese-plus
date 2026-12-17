@@ -12,6 +12,8 @@ console.log('🧪 ============================================================\n
 const filesToCheck = [
   'cli.js',
   'core/i18n-runtime.js',
+  'core/apps-i18n.js',
+  'core/ui-source-checks.js',
   'core/guardian-core.js',
   'core/builtin-slash-command-source.js',
   'core/model-quota-source.js',

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require('jsdom');
+const { trackFrames, settle } = require('./helpers/translation-frames');
 
 const runtime = fs.readFileSync(process.env.AGY_TEST_RUNTIME || path.join(__dirname, '../core/i18n-runtime.js'), 'utf8');
 const dictionary = require('../dict/zh-CN.json');
@@ -11,6 +12,8 @@ const { installOfficialPluginDescriptionSourceCheck } = require('../core/officia
 const builtinSlashDescriptions = require('../dict/scoped/builtin-slash-descriptions.json');
 const { installBuiltinSlashDescriptionSourceCheck } = require('../core/builtin-slash-command-source');
 const { installModelQuotaSourceCheck } = require('../core/model-quota-source');
+const { installUiSourceChecks } = require('../core/ui-source-checks');
+const googleCloudAppsTitle = require('../dict/scoped/google-cloud-apps.json').title;
 
 test('2.41 plan refresh and picker quota keep plan, mode and model names', async t => {
   const frames = translationFrames();
@@ -1036,10 +1039,6 @@ test('2.33 side question insert action translates without changing a matching an
   assert.equal(action.getAttribute('aria-label'), '插入主会话');
 });
 
-function settle(window) {
-  return new Promise(resolve => window.setTimeout(resolve, 40));
-}
-
 function translationFrames() {
   const pending = [];
   const turn = () => new Promise(resolve => setImmediate(resolve));
@@ -1181,25 +1180,140 @@ test('2.35.2 active side question chrome translates with original quotes and con
 });
 
 async function fixture(t, html, options = {}) {
-  const dom = new JSDOM('<!doctype html><body>' + html + '</body>', {
+  const dom = new JSDOM('<!doctype html><head>' + (options.head || '') + '</head><body>' + html + '</body>', {
     runScripts: 'outside-only',
     pretendToBeVisual: true,
-    url: options.url || ((options.pluginDescriptions || options.builtinSlash || options.modelQuota) ? 'http://127.0.0.1:1500/' : undefined)
+    url: options.url || ((options.pluginDescriptions || options.builtinSlash || options.modelQuota || options.appsTitle || options.uiSourceChecks) ? 'http://127.0.0.1:1500/' : undefined)
   });
   t.after(() => dom.window.close());
   const { window } = dom;
+  if (!options.waitForTranslation && !options.waitForInitialTranslation) trackFrames(window);
   const data = { ...dictionary };
   if (options.pluginDescriptions) data.officialPluginDescriptions = officialPluginDescriptions;
   if (options.builtinSlash) data.builtinSlashDescriptions = builtinSlashDescriptions;
+  if (options.appsTitle) data.appsTitle = googleCloudAppsTitle;
   window.__AGY_I18N_DATA__ = data;
   options.beforeStart?.(window.document, window);
   if (options.pluginDescriptions) window.eval(`(${installOfficialPluginDescriptionSourceCheck})(${JSON.stringify(officialPluginDescriptions)})`);
   if (options.builtinSlash) window.eval(`(${installBuiltinSlashDescriptionSourceCheck})(${JSON.stringify(builtinSlashDescriptions)})`);
   if (options.modelQuota) window.eval(`(${installModelQuotaSourceCheck})();`);
+  if (options.uiSourceChecks) window.eval(`(${installUiSourceChecks})(${Boolean(options.webview)});`);
   window.eval(runtime);
   await (options.waitForTranslation || options.waitForInitialTranslation || settle)(window);
   return { window, document: window.document, translate: window.__AGY_TRANSLATE_EL__ };
 }
+
+test('2.41.2 Google Cloud Apps navigation, route title, iframe title and tooltip localize and restore cleanly', async t => {
+  const appsPath = '/view/sidecar%2Fgoogle-cloud%2Fdashboard%3A%2F';
+  const { document, window } = await fixture(t, `
+    <div data-testid="plugin-sidebar-sortable-item">
+      <a data-testid="plugin-sidebar-item" data-sidecar-id="google-cloud/dashboard" data-entry-key="google-cloud/dashboard:/"
+         title="Apps" href="${appsPath}" aria-describedby="tip"><span>Apps</span></a>
+      <button data-testid="plugin-sidebar-more-button" aria-label="More options for Apps"></button>
+    </div>
+    <div id="other" data-testid="plugin-sidebar-sortable-item">
+      <a data-testid="plugin-sidebar-item" data-sidecar-id="third-party/apps" data-entry-key="third-party/apps:/"
+         title="Apps" href="/view/other" aria-describedby="otherTip"><span>Apps</span></a>
+      <button data-testid="plugin-sidebar-more-button" aria-label="More options for Apps"></button>
+    </div>
+    <div id="tip" role="tooltip">Apps</div>
+    <div id="otherTip" role="tooltip">Apps</div>
+    <div data-testid="plugin-view-title-bar"><span data-testid="plugin-view-title-bar-title">Apps</span></div>
+    <div data-testid="sidecar-iframe-slot" data-sidecar-id="google-cloud/dashboard">
+      <iframe data-testid="sidecar-iframe" data-sidecar-loopback="true" title="Apps"></iframe>
+    </div>
+    <div id="chat" data-markdown-root="true"><a href="${appsPath}">Apps</a></div>
+    <div id="user" data-testid="user-input-step">Apps</div>`, {
+    appsTitle: true,
+    head: '<title>Apps - Antigravity</title>',
+    url: 'http://127.0.0.1:1500' + appsPath
+  });
+  const find = s => document.querySelector(s);
+  const header = find('[data-testid="plugin-view-title-bar-title"]');
+  assert.equal(find('a span').textContent, '应用');
+  assert.equal(find('a').title, '应用');
+  assert.equal(find('a').getAttribute('href'), appsPath);
+  assert.equal(find('button').getAttribute('aria-label'), '应用的更多选项');
+  assert.equal(find('#tip').textContent, '应用');
+  assert.equal(header.textContent, '应用');
+  assert.equal(document.title, '应用 - Antigravity');
+  assert.equal(find('iframe').title, '应用');
+  for (const selector of ['#other a', '#chat a', '#otherTip', '#user']) assert.equal(find(selector).textContent, 'Apps');
+  assert.equal(find('#other button').getAttribute('aria-label'), 'More options for Apps');
+
+  find('a').href = 'https://example.org' + appsPath;
+  find('iframe').dataset.sidecarLoopback = 'false';
+  await settle(window);
+  assert.equal(find('a').textContent, 'Apps');
+  assert.equal(find('#tip').textContent, 'Apps');
+  assert.equal(find('iframe').title, 'Apps');
+
+  find('a').href = appsPath;
+  find('iframe').dataset.sidecarLoopback = 'true';
+  await settle(window);
+  assert.equal(find('a').textContent, '应用');
+  assert.equal(find('#tip').textContent, '应用');
+  assert.equal(find('iframe').title, '应用');
+
+  window.history.pushState({}, '', '/view/other');
+  find('a').setAttribute('data-sidecar-id', 'third-party/dashboard');
+  await settle(window);
+  assert.equal(header.textContent, 'Apps');
+  assert.equal(document.title, 'Apps - Antigravity');
+  assert.equal(find('a').textContent, 'Apps');
+  assert.equal(find('a').title, 'Apps');
+  assert.equal(find('button').getAttribute('aria-label'), 'More options for Apps');
+  assert.equal(find('#tip').textContent, 'Apps');
+});
+
+test('2.41.2 Apps labels stay English on non-Hub forwarded origins', async t => {
+  const appsPath = '/view/sidecar%2Fgoogle-cloud%2Fdashboard%3A%2F';
+  const { document } = await fixture(t, `
+    <div data-testid="plugin-sidebar-sortable-item">
+      <a data-testid="plugin-sidebar-item" data-sidecar-id="google-cloud/dashboard" data-entry-key="google-cloud/dashboard:/"
+         title="Apps" href="${appsPath}"><span>Apps</span></a>
+    </div>
+    <div data-testid="plugin-view-title-bar"><span data-testid="plugin-view-title-bar-title">Apps</span></div>`, {
+    appsTitle: true,
+    url: 'https://forwarded.example.org' + appsPath
+  });
+  assert.equal(document.querySelector('a').title, 'Apps');
+  assert.ok(Array.from(document.querySelectorAll('span')).every(el => el.textContent === 'Apps'));
+});
+
+test('2.41.2 sidebar translates only local machine subtitles, even with identical project and device names', async t => {
+  const row = (id, project = '') => `<div data-testid="conversation-row-sidebar" data-cascade-id="${id}" data-subtext="This computer">
+    <span class="truncate text-left">This computer</span>
+    <span class="flex text-muted-foreground select-none text-left text-sm">${project}<span class="flex-1 min-w-0 truncate">${project ? '· ' : ''}This computer</span></span>
+    </div>`;
+  const { document, window } = await fixture(t, row('local1') + row('local2', '<span class="min-w-0 truncate">This computer</span>') +
+    row('remote') + row('unverified') + row('unrelated') + '<div data-markdown-root>' + row('markdown') + '</div>', {
+    appsTitle: true,
+    uiSourceChecks: true,
+    url: 'http://127.0.0.1:1500/',
+    beforeStart(doc) {
+      for (const el of doc.querySelectorAll('[data-cascade-id]')) {
+        const id = el.dataset.cascadeId;
+        if (id === 'unverified') continue;
+        const root = { tag: 3, stateNode: {} };
+        root.stateNode.current = root;
+        const location = id === 'remote' ? 'office' : 'local';
+        const state = { _argsCache: [{}, () => {}, id === 'unrelated' ? 'other' : id, location],
+          _resultCache: { isSet: true, value: { id: location, kind: 'machine' } } };
+        el.__reactFiber$fixture = { stateNode: el, return: { memoizedProps: { cascadeId: id },
+          memoizedState: { memoizedState: [state] }, return: root } };
+      }
+    }
+  });
+  const rows = Array.from(document.querySelectorAll('[data-cascade-id]'));
+  const labels = () => rows.map(el => el.querySelector('.flex-1').textContent);
+  assert.deepEqual(labels(), ['此电脑', '· 此电脑', 'This computer', 'This computer', 'This computer', 'This computer']);
+  assert.ok(rows.every(el => el.firstElementChild.textContent === 'This computer'));
+  assert.equal(rows[1].querySelector('span.min-w-0:not(.flex-1)').textContent, 'This computer');
+  rows[0].setAttribute('data-cascade-id', 'remote');
+  await settle(window);
+  assert.equal(labels()[0], 'This computer');
+});
 
 test('builtin slash command descriptions follow verified SYSTEM provenance, protect dir=rtl paths and custom skills, and retranslate across search highlight splits', async t => {
   function attachOptionFiber(descEl, itemObj, rootState) {

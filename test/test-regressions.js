@@ -10,6 +10,7 @@ const zlib = require('zlib');
 const { spawnSync, execFileSync } = require('child_process');
 const { readEntries, getUnpackArgs, verifyUnpackedOutput } = require('../core/asar-unpack');
 const { JSDOM } = require('jsdom');
+const { trackFrames, settle } = require('./helpers/translation-frames');
 const { SimpleWebSocketClient } = require('../core/cdp-client');
 const { findVsCodeExtensionDir, installVsCodePatch, restoreVsCodePatch,
   getAgyI18nProxyTemplate } = require('../core/vscode-patch');
@@ -952,9 +953,10 @@ test('deep mutations in code, terminals and model selectors remain untouched', a
     { runScripts: 'outside-only', pretendToBeVisual: true });
   t.after(() => dom.window.close());
   const { window } = dom;
+  trackFrames(window);
   window.__AGY_I18N_DATA__ = { exact: { Settings: '设置' } };
   window.eval(fs.readFileSync(path.join(__dirname, '../core/i18n-runtime.js'), 'utf8'));
-  await new Promise(resolve => window.setTimeout(resolve, 40));
+  await settle(window);
   assert.equal(window.document.querySelector('button').textContent, '设置');
   for (const selector of ['pre', 'div.xterm', 'div[data-testid="model-selector-item"]',
     'div[contenteditable="true"]']) {
@@ -965,10 +967,10 @@ test('deep mutations in code, terminals and model selectors remain untouched', a
     if (selector.includes('contenteditable')) parent.setAttribute('contenteditable', 'true');
     parent.innerHTML = '<div><div><div><div><span></span></div></div></div></div>';
     window.document.body.appendChild(parent);
-    await new Promise(resolve => window.setTimeout(resolve, 40));
+    await settle(window);
     const text = window.document.createTextNode('Settings');
     parent.querySelector('span').appendChild(text);
-    await new Promise(resolve => window.setTimeout(resolve, 40));
+    await settle(window);
     assert.equal(text.nodeValue, 'Settings', selector);
   }
 });

@@ -17,6 +17,7 @@ const { execSync, execFileSync } = require('child_process');
 const { getUnpackArgs, verifyUnpackedOutput, extractFileFromAsar } = require('./core/asar-unpack');
 const { patchSwarmFrames } = require('./core/swarm-frame-patch');
 const { installOfficialPluginDescriptionSourceCheck } = require('./core/official-plugin-description-source');
+const { installUiSourceChecks } = require('./core/ui-source-checks');
 const { installBuiltinSlashDescriptionSourceCheck } = require('./core/builtin-slash-command-source');
 const { installModelQuotaSourceCheck } = require('./core/model-quota-source');
 const guardianCore = require('./core/guardian-core');
@@ -389,9 +390,14 @@ function getBundleScript() {
   const slashDescriptions = fs.existsSync(slashDescriptionsPath)
     ? fs.readFileSync(slashDescriptionsPath, 'utf-8')
     : '{}';
+  const appsDictPath = path.join(PROJECT_ROOT, 'dict/scoped/google-cloud-apps.json');
+  const appsTitle = fs.existsSync(appsDictPath)
+    ? JSON.parse(fs.readFileSync(appsDictPath, 'utf-8')).title
+    : null;
   const checkPluginSource = `(${installOfficialPluginDescriptionSourceCheck})(${pluginDescriptions.trim()});`;
   const checkSlashSource = `(${installBuiltinSlashDescriptionSourceCheck})(${slashDescriptions.trim()});`;
   const checkQuotaSource = `(${installModelQuotaSourceCheck})();`;
+  const checkUiSource = `(${installUiSourceChecks})();`;
 
   return `
 // --- Antigravity Chinese Localization Injection Start ---
@@ -400,11 +406,13 @@ function getBundleScript() {
     var __agyData = ${dictContent.trim()};
     var __agyPluginDescs = ${pluginDescriptions.trim()};
     var __agySlashDescs = ${slashDescriptions.trim()};
+    var __agyAppsTitle = ${JSON.stringify(appsTitle)};
     var __agyRuntimeCode = null;
     var __agyLiveCode = null;
     var __agyExtCheckPlugin = null;
     var __agyExtCheckSlash = null;
     var __agyExtCheckQuota = null;
+    var __agyExtCheckUi = null;
 
     // 持久化外置热加载层：优先读取用户目录 ~/.gemini/antigravity-chinese-plus/runtime/ 下的新版词库与运行时，
     // 即使客户端升级或仅需词库热修补也能优先命中外置新版，失败时无缝回退至内嵌离线版本。
@@ -449,6 +457,18 @@ function getBundleScript() {
             __agyExtCheckQuota = '(' + __extQuotaSrcMod.installModelQuotaSourceCheck + ')();';
           }
         }
+        var __extAppsFile = __path.join(__rtDir, 'dict', 'scoped', 'google-cloud-apps.json');
+        if (__fs.existsSync(__extAppsFile)) {
+          var __parsedApps = JSON.parse(__fs.readFileSync(__extAppsFile, 'utf8'));
+          if (__parsedApps && Array.isArray(__parsedApps.title)) __agyAppsTitle = __parsedApps.title;
+        }
+        var __extUiSrcFile = __path.join(__rtDir, 'core', 'ui-source-checks.js');
+        if (__fs.existsSync(__extUiSrcFile)) {
+          var __extUiSrcMod = require(__extUiSrcFile);
+          if (__extUiSrcMod && typeof __extUiSrcMod.installUiSourceChecks === 'function') {
+            __agyExtCheckUi = '(' + __extUiSrcMod.installUiSourceChecks + ')();';
+          }
+        }
         var __extRuntimeFile = __path.join(__rtDir, 'core', 'i18n-runtime.js');
         if (__fs.existsSync(__extRuntimeFile)) {
           __agyRuntimeCode = __fs.readFileSync(__extRuntimeFile, 'utf8');
@@ -463,6 +483,7 @@ function getBundleScript() {
     window.__AGY_I18N_DATA__ = __agyData;
     window.__AGY_I18N_DATA__.officialPluginDescriptions = __agyPluginDescs;
     window.__AGY_I18N_DATA__.builtinSlashDescriptions = __agySlashDescs;
+    window.__AGY_I18N_DATA__.appsTitle = __agyAppsTitle;
 
     if (__agyRuntimeCode) {
       new Function(__agyRuntimeCode)();
@@ -478,7 +499,11 @@ function getBundleScript() {
       var __finalCheckPlugin = __agyExtCheckPlugin || ${JSON.stringify(checkPluginSource)};
       var __finalCheckSlash = __agyExtCheckSlash || ${JSON.stringify(checkSlashSource)};
       var __finalCheckQuota = __agyExtCheckQuota || ${JSON.stringify(checkQuotaSource)};
-      require('electron').webFrame.executeJavaScript(__finalCheckPlugin + '\\n' + __finalCheckSlash + '\\n' + __finalCheckQuota).catch(() => {});
+      var __finalCheckUi = __agyExtCheckUi || ${JSON.stringify(checkUiSource)};
+      require('electron').webFrame.executeJavaScript(__finalCheckPlugin + '\\n' + __finalCheckSlash + '\\n' + __finalCheckQuota + '\\n' + __finalCheckUi).then(function() {
+        document.querySelectorAll('[data-testid="model-quota-panel"], [data-testid="plugin-suggestion-card"], [data-testid="plugin-suggestion-card-unavailable"], [data-testid="conversation-row-sidebar"][data-subtext] span.flex-1.truncate')
+          .forEach(function(el) { if (window.__AGY_TRANSLATE_EL__) window.__AGY_TRANSLATE_EL__(el); });
+      }).catch(() => {});
     }
   } catch(e) {
     console.error('[AGY-i18n] Runtime Injection Error:', e);
@@ -1444,6 +1469,12 @@ function install(customPath, options = {}) {
   }
 
   const asarPath = preflight.asarPath;
+
+  if (os.platform() === 'darwin') {
+    console.log('\n⚠️ [macOS 更新提示] 桌面汉化使用本地临时签名，应用内更新下载后可能验签失败。');
+    console.log('   如遇此问题，请保存工作并退出应用，从 https://antigravity.google/download 下载官方 DMG，重新安装完整应用。');
+    console.log('   启动并确认新版本后再安装对应汉化。仅用 restore 还原 app.asar 无法恢复整个应用的 Google 签名。');
+  }
 
   // 只有在未指定 customPath（即针对当前本机默认宿主安装）时，才检测并征求用户同意后安全退出客户端
   if (!customPath && isProcessRunning()) {
@@ -2782,6 +2813,7 @@ Antigravity 社区中文本地化工具 (Antigravity Chinese Localization)
 }
 
 module.exports = {
+  getBundleScript,
   getCandidateAsarPaths,
   findAsarPath,
   tryRecoverSwappedAsar,
