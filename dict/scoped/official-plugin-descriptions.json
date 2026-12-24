@@ -826,5 +826,25 @@
     "plugin": "wixel",
     "marketplace": "antigravity-plugins-partners",
     "translation": "在编辑器中通过 Wix 的 AI 设计工作室 Wixel 创建图片、标志、幻灯片、视频、广告、游戏美术素材和文档。"
+  },
+  "Build 3D CAD models, PCBs & physics sims with a live 3D viewer — parametric parts, 2D DXF/DWG, schematics, FEA/CFD/SPICE, 3D printing & renders. Runs free local open-source tools or connects to licensed workstation & cloud CAD/ECAD/CAE/BIM.": {
+    "plugin": "cad",
+    "translation": "使用实时 3D 查看器构建三维 CAD 模型、PCB 和物理仿真，涵盖参数化零件、2D DXF/DWG、原理图、FEA/CFD/SPICE、3D 打印与渲染。可运行免费本地开源工具，也可连接已授权的工作站及云端 CAD/ECAD/CAE/BIM。"
+  },
+  "Interactive Deep Review manuscript and margin-comments viewer inside Antigravity with PDF bounding-box highlights, citation repair, live chat follow-up, and safe manuscript revisions.": {
+    "plugin": "deep-review",
+    "translation": "在 Antigravity 内提供交互式 Deep Review 稿件与页边批注查看器，支持 PDF 边框高亮、引用修复、实时对话跟进与安全修订稿件。"
+  },
+  "Build applications and shell workflows with the Gemini Interactions API, Decisions API, Live API, Embeddings and File Search RAG, Genie 4 interactive worlds, and Gemini API CLI, including text, image, video, speech, and music generation, managed agents, and real-time multimodal streaming.": {
+    "plugin": "gemini-api",
+    "translation": "使用 Gemini Interactions API、Decisions API、Live API、嵌入与文件搜索 RAG、Genie 4 交互世界和 Gemini API CLI 构建应用及 Shell 工作流，支持文本、图像、视频、语音和音乐生成、托管智能体与实时多模态流式传输。"
+  },
+  "Review pull requests, triage issues, debug GitHub Actions runs, and call the GitHub API from your AI tools. Sets up the official gh CLI for you.": {
+    "plugin": "github",
+    "translation": "在 AI 工具中审查拉取请求、分类处理 Issue、调试 GitHub Actions 运行并调用 GitHub API，并为您配置官方 gh CLI。"
+  },
+  "Explore designs on a live canvas from a prompt or running app, iterate visually, and build into code.": {
+    "plugin": "stitch",
+    "translation": "通过提示词或运行中的应用在实时画布上探索设计，进行可视化迭代并转化为代码。"
   }
 }

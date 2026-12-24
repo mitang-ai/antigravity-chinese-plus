@@ -6,16 +6,16 @@
 
 # Google Antigravity Chinese Plus
 
-**面向重度中文用户的全链路本地化增强版 · 适配 Antigravity App `2.42.0` & VS Code 扩展 `1.14.0`**
+**面向重度中文用户的全链路本地化增强版 · 适配 Antigravity App `2.43.1` & VS Code 扩展 `1.14.0`**
 
 <p>
   <a href="https://github.com/mitang-ai/antigravity-chinese-plus/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mitang-ai/antigravity-chinese-plus/ci.yml?branch=main&amp;label=CI&amp;logo=github" alt="CI 构建状态"></a>
-  <img src="https://img.shields.io/badge/Version-v3.13.0-2563eb" alt="当前版本 v3.13.0">
-  <img src="https://img.shields.io/badge/Antigravity_App-2.42.0-10b981" alt="适配 Antigravity 2.42.0">
-  <img src="https://img.shields.io/badge/Dict-6%2C178_Exact_%7C_585_Rules-7c3aed" alt="6178 精确词条与 585 组规则">
+  <img src="https://img.shields.io/badge/Version-v3.14.0-2563eb" alt="当前版本 v3.14.0">
+  <img src="https://img.shields.io/badge/Antigravity_App-2.43.1-10b981" alt="适配 Antigravity 2.43.1">
+  <img src="https://img.shields.io/badge/Dict-6%2C294_Exact_%7C_604_Rules-7c3aed" alt="6294 精确词条与 604 组规则">
   <img src="https://img.shields.io/badge/Slash_Menu-50%C3%97_Fewer_Events-f59e0b" alt="斜杠菜单跨隔离事件降低 50 倍">
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-475569" alt="支持平台 Windows macOS Linux">
-  <img src="https://img.shields.io/badge/Tests-17_Suites%20%7C%2045_Audits-0d9488" alt="17 套测试与 45 项一致性审计">
+  <img src="https://img.shields.io/badge/Tests-17_Suites%20%7C%2046_Audits-0d9488" alt="17 套测试与 46 项一致性审计">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748b" alt="MIT 开源协议"></a>
 </p>
 
@@ -33,6 +33,8 @@
 
 > [!IMPORTANT]
 > **纯源码分发 · 隐私零外发**：本仓库仅提供开源脚本与词库源码，**绝不打包任何官方专有二进制文件（`app.asar`）**；用户对话正文、Monaco 代码编辑器、终端输出与本地文件路径均处于严格白名单隔离边界内，绝不翻译、绝不篡改、绝不外发。
+>
+> **官方原生中文进展（2.43.0 / 2.43.1）**：Google 已开始通过服务端灰度分批推送内置界面语言切换（`Settings > Appearance > Language`）。若您的账号已收到推送且原生中文已满足需求，可直接使用官方语言或仅运行 `node cli.js install:vscode` 单独汉化 VS Code 扩展；若尚未收到灰度，或仍需桌面原生菜单、内置 `/` 斜杠指令说明、插件实时翻译、Plus 控制台与 VS Code 扩展 `1.14.0` 覆盖，可继续使用本工具。
 
 ---
 
@@ -48,7 +50,7 @@
 | **2. 侧边栏可视化控制台** | 命令行管理 | **内置 Plus 中文控制台（Sidecar）**：四维状态雷达、双引擎精细开关、在线一键升级、VS Code 联动与优雅回滚 |
 | **3. 插件市场与详情页翻译** | 仅覆盖静态词库内固定界面文案 | **双引擎按需实时翻译**：内置免费 Google 翻译通道，自动以 `⟦0⟧` 保护 `<pre>`/`<code>`，译文持久化缓存至 `~/.gemini` |
 | **4. `/` 内置斜杠指令说明** | 仅翻译菜单框架文本 | **完整汉化** `/goal`、`/compact`、`/swarm` 等系统内置指令说明（React Fiber 校验，不影响自定义 Skill） |
-| **5. 运行时性能与词库规模** | 线性正则扫描 | **首字符静态分桶 + `guard` 引擎**（冷正则提速 **6.7×**、斜杠事件降 **50×**、零 `Fiber.return` 劫持）+ **6,178 词条 / 585 规则** |
+| **5. 运行时性能与词库规模** | 线性正则扫描 | **首字符静态分桶 + `guard` 引擎**（冷正则提速 **6.7×**、斜杠事件降 **50×**、零 `Fiber.return` 劫持）+ **6,294 词条 / 604 规则** |
 
 ---
 
@@ -76,7 +78,7 @@
 
 | 界面区域 / 场景 | 处理机制 | 覆盖说明与安全守卫 |
 | --- | --- | --- |
-| 设置、侧栏、权限、模型选择器、Swarm 蜂巢图、Google Cloud 应用页 | 离线精确词典 + 首字符分桶正则 + 作用域 Frame 注入 | **6,178 条**精确词条 + **585 组**规则；完整适配 2.42.0 设置重组、自动化卡片、图片缩放、计算机控制、远程配对、插件待审查更新、无障碍标签与 Google Cloud 应用页 |
+| 设置、侧栏、权限、模型选择器、Swarm 蜂巢图、Google Cloud 应用页 | 离线精确词典 + 首字符分桶正则 + 作用域 Frame 注入 | **6,294 条**精确词条 + **604 组**规则；完整适配 2.43.1 / 2.43.0 工作区信任与受限模式、增强文件查看器、主题应用控件、外链图片点击加载、`Models` / `Usage` 拆分、远程控制实例与 VS Code 扩展 1.14.0 |
 | `/` 斜杠指令菜单、模型额度、官方插件卡片 | React Fiber 零侵入真源校验 | 精确核验系统内置指令 / 内置周期 / 官方目录 ID；同文用户正文与第三方作者简介 100% 保留原文 |
 | 原生菜单、托盘、断连页、设备与登录页 | Electron 主进程壳层补丁 | 覆盖应用菜单、右键上下文菜单、`disconnectedPage`、`deviceChooser`、`signInCallback` |
 | 扩展市场详情页、示例提示词与技能 README | Google 免费实时翻译 + 本地持久化 | 保护 `<pre>` 与行内 `<code>`；支持控制台分项开关、缓存清空与右下角一键切回原文 |
@@ -206,10 +208,10 @@ Windows 文件锁禁止直接覆盖运行中的 `app.asar`。会话内运行会�
 
 ## 质量保证、工程工具链与维护记录
 
-- **全链路自动化验证（Windows x64 · Antigravity App `2.42.0` / `2.41.2` / `2.41.1` / `2.40.0` / `2.39.0`–`2.32.1`）**：
-  - `npm run build:dict`：编译产出 **6,178** 条精确词条与 **585** 组级联正则（[dict/zh-CN.json](dict/zh-CN.json) & [dist/zh-CN.bundle.json](dist/zh-CN.bundle.json)），内置同文件重复键、重复正则与捕获组守恒门禁。
-  - `npm test`（**聚合 17 套自动化测试**）：涵盖语法编译门禁（含控制台脚本）、UI 黄金语义、三方词库对照（`test-ui-catalogs.js`）、JSDOM 内容隔离与混合语言回归、Swarm 蜂巢图与 Google Cloud 应用页隔离（`test-apps.js`）、极速分桶与斜杠菜单性能基准、ASAR 升级与断电回滚生命周期、VS Code 微代理与远程转发来源校验、Google 实时翻译及 Plus 控制台守护测试（`test-guardian.js`），串联 `tools/ultimate-consistency-audit.js`（45 项静态一致性审计）。
-  - 维护与清单核验记录：[2.42.0 维护记录](docs/maintenance/antigravity-2.42.0.md) · [2.41.2 维护记录](docs/maintenance/antigravity-2.41.2.md) · [2.41.1 维护记录](docs/maintenance/antigravity-2.41.1.md) · [2.40.1 维护记录](docs/maintenance/antigravity-2.40.1.md) · [2.40.0 维护记录](docs/maintenance/antigravity-2.40.0.md)。`macOS`、`Linux` 及远程 VS Code 转发覆盖范围为跨平台自动化回归与生成包验证。
+- **全链路自动化验证（Windows x64 · Antigravity App `2.43.1` / `2.43.0` / `2.42.0` / `2.41.2`–`2.32.1`）**：
+  - `npm run build:dict`：编译产出 **6,294** 条精确词条与 **604** 组级联正则（[dict/zh-CN.json](dict/zh-CN.json) & [dist/zh-CN.bundle.json](dist/zh-CN.bundle.json)），内置同文件重复键、重复正则与捕获组守恒门禁。
+  - `npm test`（**聚合 17 套自动化测试**）：涵盖语法编译门禁（含控制台脚本）、UI 黄金语义、三方词库对照（`test-ui-catalogs.js`）、JSDOM 内容隔离与混合语言回归、Swarm 蜂巢图与 Google Cloud 应用页隔离（`test-apps.js`）、极速分桶与斜杠菜单性能基准、ASAR 升级与断电回滚生命周期、VS Code 微代理与远程转发来源校验、Google 实时翻译及 Plus 控制台守护测试（`test-guardian.js`），串联 `tools/ultimate-consistency-audit.js`（46 项静态一致性审计）。
+  - 维护与清单核验记录：[维护索引](docs/maintenance/README.md) · [2.43.1 兼容记录](docs/maintenance/antigravity-2.43.1.md) · [2.43.0 维护记录](docs/maintenance/antigravity-2.43.0.md) · [2.42.0 维护记录](docs/maintenance/antigravity-2.42.0.md) · [VS Code 1.14.0 修复记录](docs/maintenance/vscode-1.14.0.md)。`macOS`、`Linux` 及远程 VS Code 转发覆盖范围为跨平台自动化回归与生成包验证。
   - **macOS 应用内更新说明**：Apple Silicon 上汉化重签若导致增量更新验签失败，退出后从 [官方下载](https://antigravity.google/download) 覆盖安装完整版再重新运行汉化即可。
 
 <details>
@@ -239,7 +241,7 @@ antigravity-chinese-plus/
 
 ```bash
 npm run build:dict   # 编译三层词库并执行重复键、重复正则与捕获组守恒门禁
-npm test             # 运行全部 15 套自动化测试与 45 项静态一致性审计
+npm test             # 运行全部 17 套自动化测试与 46 项静态一致性审计
 npm run radar        # 一键巡检本机客户端、Plus 仓库、上游版本与 PR 状态
 npm run diff:release # 精准差分本机新旧两代官方主 bundle 的 UI 文案与 data-testid 增量
 npm run pr:check     # 上游 PR 零缺陷清关门禁

@@ -127,9 +127,9 @@
   "Access app": "访问应用",
   "1 action": "1 项操作",
   "Open Google Chrome on the SSH host.": "在 SSH 主机上打开 Google Chrome。",
-  "Best of N is not supported on Remote Control conversations.": "远程控制会话暂不支持 Best of N。",
-  "Its workspaces appear when it reconnects.": "重新连接后将显示其工作区。",
-  "Its projects appear when it reconnects.": "重新连接后将显示其项目。",
+  "Best of N is not supported on Remote Control conversations.": "远程控制对话不支持 Best of N。",
+  "Its workspaces appear when it reconnects.": "其工作区会在重新连接后显示。",
+  "Its projects appear when it reconnects.": "其项目会在重新连接后显示。",
   "Environment paused. Click to resume it and load the video.": "环境已暂停。点击恢复环境并加载视频。",
   "Environment paused. Click to resume it and load the image.": "环境已暂停。点击恢复环境并加载图片。",
   "Fork in Current Folder": "在当前文件夹分叉会话",
@@ -292,5 +292,11 @@
   "Resume it to browse this folder.": "恢复环境以浏览此文件夹。",
   "Resume it to browse workspace files.": "恢复环境以浏览工作区文件。",
   "Show tool arguments": "显示工具参数",
-  "Access denied: couldn't load your conversations. Check that your account has an active Gemini Enterprise license for this project, or contact your organization administrator.": "访问被拒绝，无法加载您的会话。请检查您的账户是否拥有此项目的有效 Gemini Enterprise 许可，或联系组织管理员。"
+  "Access denied: couldn't load your conversations. Check that your account has an active Gemini Enterprise license for this project, or contact your organization administrator.": "访问被拒绝，无法加载您的会话。请检查您的账户是否拥有此项目的有效 Gemini Enterprise 许可，或联系组织管理员。",
+  "Paired devices": "已配对设备",
+  "Open Remote Control": "打开远程控制",
+  "Loading instances...": "正在加载实例…",
+  "This conversation isn't available here right now.": "此会话目前在此处不可用。",
+  "You can open its conversations when it reconnects.": "待其重新连接后，您即可打开其中的会话。",
+  "Its conversations appear when it reconnects.": "其会话会在重新连接后显示。"
 }
