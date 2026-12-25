@@ -37,6 +37,11 @@
               var h = function (_e, cfg) { cb(cfg); };
               ipc.on('agy-i18n:live-config-changed', h);
               return function () { ipc.removeListener('agy-i18n:live-config-changed', h); };
+            },
+            onCacheUpdated: function (cb) {
+              var h = function (_e, payload) { cb(payload); };
+              ipc.on('agy-i18n:live-cache-updated', h);
+              return function () { ipc.removeListener('agy-i18n:live-cache-updated', h); };
             }
           };
         }
@@ -425,17 +430,51 @@
       return normalizeSpace(combined);
     }
 
-    function enqueueTranslation(template, descriptor) {
+    function hydrateMemoryCache(entries) {
+      if (!entries || typeof entries !== 'object') return 0;
+      var added = 0;
+      var keys = Object.keys(entries);
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        var v = entries[k];
+        if (!k || typeof v !== 'string' || !v) continue;
+        memoryCache.set(k, v);
+        translatedValuesSet.add(normalizeSpace(v));
+        if (k.indexOf('`') !== -1) {
+          var stripped = normalizeSpace(k.replace(/`/g, ''));
+          if (stripped && !memoryCache.has(stripped)) memoryCache.set(stripped, v);
+        }
+        added++;
+      }
+      return added;
+    }
+
+    function lookupMemoryCache(source) {
+      if (!source) return null;
+      var hit = memoryCache.get(source);
+      if (hit) return hit;
+      if (source.indexOf('`') !== -1) {
+        var stripped = normalizeSpace(source.replace(/`/g, ''));
+        if (stripped) {
+          hit = memoryCache.get(stripped);
+          if (hit) return hit;
+        }
+      }
+      return null;
+    }
+
+    function enqueueTranslation(template, descriptor, fastDelayMs) {
       if (!template || missingCache.has(template)) return;
-      if (memoryCache.has(template)) {
-        applyDescriptor(descriptor, memoryCache.get(template));
+      var cached = lookupMemoryCache(template);
+      if (cached) {
+        applyDescriptor(descriptor, cached);
         return;
       }
       if (!pendingRequests.has(template)) {
         pendingRequests.set(template, new Set());
       }
       pendingRequests.get(template).add(descriptor);
-      scheduleBatchFlush();
+      scheduleBatchFlush(fastDelayMs);
     }
 
     function applyDescriptor(desc, zh) {
@@ -464,17 +503,38 @@
       }
     }
 
-    function scheduleBatchFlush() {
-      if (flushTimer) return;
-      flushTimer = setTimeout(flushBatch, 80);
+    function scheduleBatchFlush(customDelayMs) {
+      var delay = typeof customDelayMs === 'number' ? customDelayMs : 80;
+      if (flushTimer) {
+        if (delay < 80) {
+          clearTimeout(flushTimer);
+          flushTimer = setTimeout(flushBatch, delay);
+        }
+        return;
+      }
+      flushTimer = setTimeout(flushBatch, delay);
     }
 
     function flushBatch() {
       flushTimer = null;
       if (!state.enabled || pendingRequests.size === 0) return;
 
-      var entries = Array.from(pendingRequests.entries());
+      var rawEntries = Array.from(pendingRequests.entries());
       pendingRequests.clear();
+      var entries = [];
+      for (var r = 0; r < rawEntries.length; r++) {
+        var rKey = rawEntries[r][0];
+        var rTargets = rawEntries[r][1];
+        var rHit = lookupMemoryCache(rKey);
+        if (rHit) {
+          rTargets.forEach(function (desc) {
+            try { applyDescriptor(desc, rHit); } catch (_) {}
+          });
+        } else {
+          entries.push(rawEntries[r]);
+        }
+      }
+      if (entries.length === 0) return;
       var keys = entries.map(function (e) { return e[0]; });
       state.pendingCount += keys.length;
       updateToolbar();
@@ -509,7 +569,7 @@
         });
     }
 
-    function handleLeafElement(el, inDetail) {
+    function handleLeafElement(el, inDetail, fastDelayMs) {
       if (!el || !el.isConnected) return;
       if (inDetail && state.showOriginalInDetail) {
         restoreTextLeaves(el);
@@ -519,12 +579,12 @@
       if (translatedValuesSet.has(currentRaw)) return;
       var source = getSourceForLeafElement(el);
       if (!needsLiveTranslation(source)) return;
-      var cached = memoryCache.get(source);
+      var cached = lookupMemoryCache(source);
       if (cached) {
         translatedValuesSet.add(normalizeSpace(cached));
         applyTextLeavesTranslation(el, source, cached);
       } else {
-        enqueueTranslation(source, { kind: 'leaf', el: el, source: source, inDetail: inDetail });
+        enqueueTranslation(source, { kind: 'leaf', el: el, source: source, inDetail: inDetail }, fastDelayMs);
       }
     }
 
@@ -572,9 +632,10 @@
       if (!targetDoc || !targetDoc.body || !state.enabled || !state.autoTranslateSlashCommands) return;
       var menu = targetDoc.querySelector('[data-mention-menu]');
       if (!menu) return;
-      var menuDescs = menu.querySelectorAll('[data-testid="menu-option-description"][dir="auto"], [data-testid="hover-card-description"]');
+      // 跳过 dir="rtl" 文件路径，覆盖内置指令、本机已安装技能、以及动态 MCP Prompt 与悬停详情卡片
+      var menuDescs = menu.querySelectorAll('[data-testid="menu-option-description"]:not([dir="rtl"]), [data-testid="hover-card-description"]');
       for (var si = 0; si < menuDescs.length; si++) {
-        handleLeafElement(menuDescs[si], false);
+        handleLeafElement(menuDescs[si], false, 30);
       }
     }
 
@@ -687,11 +748,11 @@
 
     function scheduleSlashScan() {
       if (slashScanTimer) clearTimeout(slashScanTimer);
-      // 输入筛选期间自动后移防抖，停顿后一次性翻译当前可见项，杜绝按键期高频扫树与发 IPC
+      // 极速防抖：缓存命中即时同步落地，动态未见 MCP 提示词 45ms 内发出批翻译，打字筛选零卡顿
       slashScanTimer = setTimeout(function () {
         slashScanTimer = null;
         scanSlashMenu();
-      }, 120);
+      }, 45);
     }
 
     function scheduleToolbarSync(delayMs) {
@@ -1058,6 +1119,10 @@
           if (res && res.stats && typeof res.stats.cacheCount === 'number') {
             state.cacheCount = res.stats.cacheCount;
           }
+          // 启动即刻水合主进程持久化缓存至内存，按 / 时命中本机技能/MCP 0ms 瞬显无闪烁
+          if (res && res.preloadedEntries) {
+            hydrateMemoryCache(res.preloadedEntries);
+          }
           scanDocument();
         })
         .catch(function () {
@@ -1074,12 +1139,23 @@
         });
       }
 
+      if (typeof bridge.onCacheUpdated === 'function') {
+        bridge.onCacheUpdated(function (payload) {
+          if (!payload || !payload.entries) return;
+          if (typeof payload.cacheCount === 'number') state.cacheCount = payload.cacheCount;
+          if (hydrateMemoryCache(payload.entries) > 0 && targetDoc.querySelector('[data-mention-menu]')) {
+            scanSlashMenu();
+          }
+        });
+      }
+
       var MO = targetRoot.MutationObserver || (typeof MutationObserver !== 'undefined' ? MutationObserver : null);
       if (MO && targetDoc.documentElement) {
         var relevantScopeSel = '[data-testid="plugin-detail"], [role="dialog"], [data-testid="customization-card"], [data-testid="workspace-customizations-view"], [data-testid="featured-carousel"]';
         observer = new MO(function (mutations) {
           var needFullScan = false;
           var needSlashScan = false;
+          var needImmediateSlash = false;
           var needToolbarSync = false;
           var toolbarVisible = !!(toolbarEl && toolbarEl.style.display !== 'none');
           if (toolbarVisible && activeDetailEl && !activeDetailEl.isConnected) {
@@ -1111,6 +1187,7 @@
                 if (node === toolbarEl) continue;
                 if ((node.matches && node.matches('[data-mention-menu]')) ||
                     (node.querySelector && node.querySelector('[data-mention-menu]'))) {
+                  needImmediateSlash = true;
                   needSlashScan = true;
                 } else if ((node.matches && node.matches(relevantScopeSel)) ||
                            (node.querySelector && node.querySelector(relevantScopeSel))) {
@@ -1122,6 +1199,7 @@
             if (needFullScan) break;
           }
           if (needFullScan) scheduleScan();
+          else if (needImmediateSlash) { scanSlashMenu(); scheduleSlashScan(); }
           else if (needSlashScan) scheduleSlashScan();
           if (needToolbarSync && !needFullScan) scheduleToolbarSync(20);
         });

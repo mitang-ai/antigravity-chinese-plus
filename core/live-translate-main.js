@@ -16,9 +16,125 @@ const MAX_CACHE_ENTRIES = 15000;
 const BATCH_MAX_ITEMS = 12;
 const BATCH_MAX_CHARS = 1600;
 const COOLDOWN_MS = 30000;
+const PRELOAD_MAX_ENTRIES = 2500;
+const PRELOAD_MAX_SOURCE_LEN = 1200;
+const PREWARM_MAX_NEW_PER_RUN = 80;
+const ALLOWED_DOT_DIRS = new Set(['.claude-plugin', '.antigravity-plugin', '.agents']);
 
 function getDefaultStorageDir() {
   return path.join(os.homedir(), '.gemini', 'antigravity');
+}
+
+function getDefaultExtensionScanRoots() {
+  const home = os.homedir();
+  return [
+    { dir: path.join(home, '.gemini', 'antigravity', 'builtin', 'skills'), maxDepth: 3 },
+    { dir: path.join(home, '.gemini', 'config', 'skills'), maxDepth: 3 },
+    { dir: path.join(home, '.gemini', 'config', 'plugins'), maxDepth: 5 },
+    { dir: path.join(home, '.agents', 'skills'), maxDepth: 3 }
+  ];
+}
+
+function readHeadUtf8(filePath, maxBytes = 16384) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.allocUnsafe(maxBytes);
+    const bytesRead = fs.readSync(fd, buf, 0, maxBytes, 0);
+    return buf.subarray(0, bytesRead).toString('utf8');
+  } catch (_) {
+    return '';
+  } finally {
+    if (fd !== undefined) {
+      try { fs.closeSync(fd); } catch (_) {}
+    }
+  }
+}
+
+/**
+ * 零依赖提取 SKILL.md / commands/*.md YAML frontmatter 中的 description 字段
+ */
+function extractFrontmatterDescription(mdContent) {
+  if (typeof mdContent !== 'string' || !mdContent) return '';
+  const m = mdContent.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/);
+  if (!m) return '';
+  const lines = m[1].split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const dm = lines[i].match(/^description\s*:\s*(.*)$/);
+    if (!dm) continue;
+    let val = dm[1].trim();
+    if (/^[>|][-+]?$/.test(val) || val === '') {
+      const chunks = [];
+      for (let j = i + 1; j < lines.length; j++) {
+        if (/^[ \t]+\S/.test(lines[j])) {
+          chunks.push(lines[j].trim());
+        } else if (lines[j].trim() === '') {
+          chunks.push('');
+        } else {
+          break;
+        }
+      }
+      val = chunks.join(' ').trim();
+    } else if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1).replace(/\\"/g, '"').replace(/\\'/g, "'").replace(/\\n/g, ' ');
+    }
+    return normalizeSourceText(val);
+  }
+  return '';
+}
+
+function collectExtensionMetaFiles(dir, maxDepth, depth = 0, out = []) {
+  if (depth > maxDepth || !dir || !fs.existsSync(dir)) return out;
+  let entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return out; }
+  const inCommandsDir = path.basename(dir).toLowerCase() === 'commands';
+  for (const ent of entries) {
+    if (ent.name === 'node_modules' || ent.name === '.git') continue;
+    if (ent.name.startsWith('.') && !ALLOWED_DOT_DIRS.has(ent.name)) continue;
+    const full = path.join(dir, ent.name);
+    if (ent.isFile()) {
+      const upper = ent.name.toUpperCase();
+      if (upper === 'SKILL.MD' || ent.name === 'plugin.json' || (inCommandsDir && upper.endsWith('.MD'))) {
+        out.push(full);
+      }
+    } else if (ent.isDirectory() && depth < maxDepth) {
+      collectExtensionMetaFiles(full, maxDepth, depth + 1, out);
+    }
+  }
+  return out;
+}
+
+/**
+ * 自动发现本机用户已安装的技能（SKILL.md）、插件命令（commands/*.md）与插件清单（plugin.json）的英文描述元数据。
+ * 严格仅读取公开元数据 description 字段，绝不触碰用户对话、代码文件或凭证。
+ */
+function discoverLocalExtensionDescriptions(options = {}) {
+  const roots = Array.isArray(options.scanRoots) ? options.scanRoots : getDefaultExtensionScanRoots();
+  const seen = new Set();
+  const list = [];
+  for (const r of roots) {
+    const dir = typeof r === 'string' ? r : (r && r.dir);
+    const maxDepth = typeof r === 'object' && typeof r.maxDepth === 'number' ? r.maxDepth : 4;
+    const files = collectExtensionMetaFiles(dir, maxDepth);
+    for (const file of files) {
+      let desc = '';
+      if (file.toLowerCase().endsWith('plugin.json')) {
+        try {
+          const parsed = JSON.parse(readHeadUtf8(file, 32768));
+          if (parsed && typeof parsed.description === 'string') {
+            desc = normalizeSourceText(parsed.description);
+          }
+        } catch (_) {}
+      } else {
+        desc = extractFrontmatterDescription(readHeadUtf8(file, 16384));
+      }
+      if (desc && !seen.has(desc) && isTranslatableText(desc)) {
+        seen.add(desc);
+        list.push(desc);
+      }
+    }
+  }
+  return list;
 }
 
 function normalizeSourceText(text) {
@@ -236,7 +352,78 @@ function createLiveTranslatorService(options = {}) {
     if (!source || !zh) return;
     if (cacheMap.has(source)) cacheMap.delete(source);
     cacheMap.set(source, { zh, ts: Date.now() });
+    if (source.includes('`')) {
+      const stripped = normalizeSourceText(source.replace(/`/g, ''));
+      if (stripped && stripped !== source && !cacheMap.has(stripped)) {
+        cacheMap.set(stripped, { zh, ts: Date.now() });
+      }
+    }
     scheduleCacheSave();
+  }
+
+  function getPreloadedEntries(limit = PRELOAD_MAX_ENTRIES) {
+    const out = Object.create(null);
+    let count = 0;
+    for (const [k, v] of cacheMap.entries()) {
+      if (count >= limit) break;
+      if (!k || !v || !v.zh || k.length > PRELOAD_MAX_SOURCE_LEN) continue;
+      out[k] = v.zh;
+      count++;
+    }
+    return out;
+  }
+
+  let prewarming = false;
+  async function prewarmLocalExtensions(prewarmOpts = {}) {
+    if (prewarming || !config.enabled || !config.autoTranslateSlashCommands || !fetchFn) {
+      return { discovered: 0, translated: 0, skipped: true };
+    }
+    prewarming = true;
+    try {
+      const allDescs = discoverLocalExtensionDescriptions({ scanRoots: prewarmOpts.scanRoots });
+      const missing = [];
+      for (const desc of allDescs) {
+        if (cacheMap.has(desc)) continue;
+        const stripped = desc.includes('`') ? normalizeSourceText(desc.replace(/`/g, '')) : '';
+        if (stripped && cacheMap.has(stripped)) continue;
+        missing.push(desc);
+      }
+      const maxNew = typeof prewarmOpts.maxNewPerRun === 'number' ? prewarmOpts.maxNewPerRun : PREWARM_MAX_NEW_PER_RUN;
+      const toTranslate = missing.slice(0, maxNew);
+      let translated = 0;
+      const chunkSize = BATCH_MAX_ITEMS;
+      const delayMs = typeof prewarmOpts.chunkDelayMs === 'number' ? prewarmOpts.chunkDelayMs : 180;
+      for (let i = 0; i < toTranslate.length; i += chunkSize) {
+        if (!config.enabled || !config.autoTranslateSlashCommands) break;
+        const slice = toTranslate.slice(i, i + chunkSize);
+        const res = await translateBatch(slice);
+        if (res && res.translations) {
+          const delta = Object.create(null);
+          let deltaCount = 0;
+          for (const [k, v] of Object.entries(res.translations)) {
+            if (!v) continue;
+            delta[k] = v;
+            deltaCount++;
+            if (k.includes('`')) {
+              const stripped = normalizeSourceText(k.replace(/`/g, ''));
+              if (stripped && stripped !== k) delta[stripped] = v;
+            }
+          }
+          translated += deltaCount;
+          if (deltaCount > 0 && typeof prewarmOpts.onBatchTranslated === 'function') {
+            try { prewarmOpts.onBatchTranslated(delta, cacheMap.size); } catch (_) {}
+          }
+        }
+        if (res && res.rateLimited) break;
+        if (delayMs > 0 && i + chunkSize < toTranslate.length) {
+          await new Promise(r => setTimeout(r, delayMs));
+        }
+      }
+      flushCacheSync();
+      return { discovered: allDescs.length, missing: missing.length, translated };
+    } finally {
+      prewarming = false;
+    }
   }
 
   async function requestGoogleBatch(batch) {
@@ -382,7 +569,8 @@ function createLiveTranslatorService(options = {}) {
         cacheCount: cacheMap.size,
         cachePath,
         configPath
-      }
+      },
+      preloadedEntries: getPreloadedEntries()
     };
   }
 
@@ -394,6 +582,8 @@ function createLiveTranslatorService(options = {}) {
     translateBatch,
     clearCache,
     flushCacheSync,
+    prewarmLocalExtensions,
+    getPreloadedEntries,
     // 暴露内部纯函数便于单元测试
     _isTranslatableText: isTranslatableText,
     _postProcessTranslatedText: postProcessTranslatedText
@@ -414,6 +604,17 @@ function registerLiveTranslateIpc(electronModule, options = {}) {
   const fetchFn = options.fetchFn || (net && typeof net.fetch === 'function' ? net.fetch.bind(net) : undefined);
   const service = createLiveTranslatorService({ ...options, fetchFn });
 
+  const broadcastToWindows = (channel, payload) => {
+    if (!BrowserWindow || typeof BrowserWindow.getAllWindows !== 'function') return;
+    for (const win of BrowserWindow.getAllWindows()) {
+      try {
+        if (!win.isDestroyed()) {
+          win.webContents.send(channel, payload);
+        }
+      } catch (_) {}
+    }
+  };
+
   const localOnly = (channel, handler) => {
     ipcMain.handle(channel, async (event, ...args) => {
       return handler(event, ...args);
@@ -423,25 +624,31 @@ function registerLiveTranslateIpc(electronModule, options = {}) {
   localOnly('agy-i18n:live-get-state', () => service.getState());
   localOnly('agy-i18n:live-set-config', (_event, nextCfg) => {
     const updated = service.setConfig(nextCfg && typeof nextCfg === 'object' ? nextCfg : {});
-    if (BrowserWindow && typeof BrowserWindow.getAllWindows === 'function') {
-      for (const win of BrowserWindow.getAllWindows()) {
-        try {
-          if (!win.isDestroyed()) {
-            win.webContents.send('agy-i18n:live-config-changed', updated);
-          }
-        } catch (_) {}
-      }
-    }
+    broadcastToWindows('agy-i18n:live-config-changed', updated);
     return service.getState();
   });
   localOnly('agy-i18n:live-translate-batch', (_event, payload) => {
     return service.translateBatch(payload && payload.texts);
   });
   localOnly('agy-i18n:live-clear-cache', () => service.clearCache());
+  localOnly('agy-i18n:live-prewarm-local', () => service.prewarmLocalExtensions({
+    onBatchTranslated: (entries, cacheCount) => broadcastToWindows('agy-i18n:live-cache-updated', { entries, cacheCount })
+  }));
 
   if (app && typeof app.on === 'function') {
     app.on('will-quit', () => service.flushCacheSync());
     app.on('before-quit', () => service.flushCacheSync());
+  }
+
+  // 客户端启动静默闲时自发现预热：扫描当前电脑用户自己安装的技能/插件命令描述并缓存，首次按 / 即 0ms 瞬显
+  if (options.autoPrewarm !== false) {
+    const bootDelay = typeof options.prewarmDelayMs === 'number' ? options.prewarmDelayMs : 2500;
+    const t = setTimeout(() => {
+      service.prewarmLocalExtensions({
+        onBatchTranslated: (entries, cacheCount) => broadcastToWindows('agy-i18n:live-cache-updated', { entries, cacheCount })
+      }).catch(() => {});
+    }, bootDelay);
+    if (t.unref) t.unref();
   }
 
   return service;
@@ -450,6 +657,8 @@ function registerLiveTranslateIpc(electronModule, options = {}) {
 module.exports = {
   createLiveTranslatorService,
   registerLiveTranslateIpc,
+  discoverLocalExtensionDescriptions,
+  extractFrontmatterDescription,
   normalizeSourceText,
   isTranslatableText,
   postProcessTranslatedText

@@ -6,7 +6,13 @@ const path = require('path');
 const vm = require('vm');
 const { JSDOM } = require('jsdom');
 
-const { createLiveTranslatorService, normalizeSourceText, postProcessTranslatedText } = require('../core/live-translate-main');
+const {
+  createLiveTranslatorService,
+  discoverLocalExtensionDescriptions,
+  extractFrontmatterDescription,
+  normalizeSourceText,
+  postProcessTranslatedText
+} = require('../core/live-translate-main');
 const { createLiveTranslatorController } = require('../core/live-translator');
 const runtimeCode = fs.readFileSync(path.join(__dirname, '../core/i18n-runtime.js'), 'utf8');
 const dictionary = require('../dict/zh-CN.json');
@@ -345,4 +351,61 @@ test('Static dictionary translates built-in slash command descriptions including
   assert.equal(opts[1].querySelector('[data-testid="menu-option-description"]').textContent, '在执行任务前仔细制定计划。');
   // 原有 span 节点仍在树内，防止 React removeChild 报错
   assert.equal(opts[1].querySelectorAll('[data-testid="menu-option-description"] span').length, 3);
+});
+
+test('Adaptive slash engine auto-discovers user skills/commands, prewarms cache, and hydrates renderer for 0ms hits', async t => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy_plus_adaptive_'));
+  const skillsDir = path.join(tempDir, 'skills');
+  t.after(() => fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+
+  fs.mkdirSync(path.join(skillsDir, 'custom-deploy'), { recursive: true });
+  fs.writeFileSync(path.join(skillsDir, 'custom-deploy', 'SKILL.md'), [
+    '---',
+    'name: custom-deploy',
+    'description: >',
+    '  Deploy staging containers with `docker compose` and verify health checks.',
+    '---',
+    '# body'
+  ].join('\n'), 'utf8');
+
+  assert.equal(extractFrontmatterDescription('---\ndescription: "Hello world skill."\n---'), 'Hello world skill.');
+  const discovered = discoverLocalExtensionDescriptions({ scanRoots: [skillsDir] });
+  assert.deepEqual(discovered, ['Deploy staging containers with `docker compose` and verify health checks.']);
+
+  const svc = createLiveTranslatorService({
+    storageDir: tempDir,
+    fetchFn: async url => {
+      const qs = new URL(url).searchParams.getAll('q');
+      return { ok: true, status: 200, json: async () => qs.map(q => '预热译文：' + q) };
+    }
+  });
+  const prewarmRes = await svc.prewarmLocalExtensions({ scanRoots: [skillsDir], chunkDelayMs: 0 });
+  assert.equal(prewarmRes.translated, 1);
+
+  const state = svc.getState();
+  assert.ok(state.preloadedEntries['Deploy staging containers with docker compose and verify health checks.']);
+
+  const dom = new JSDOM(`<!doctype html><html><body>
+    <div role="listbox" data-mention-menu="">
+      <div role="option">
+        <span data-testid="menu-option-label">custom-deploy</span>
+        <span id="hydrated-desc" data-testid="menu-option-description" dir="auto">Deploy staging containers with docker compose and verify health checks.</span>
+      </div>
+    </div>
+  </body></html>`, { url: 'https://127.0.0.1/' });
+  t.after(() => dom.window.close());
+
+  let batchCalled = 0;
+  const ctrl = createLiveTranslatorController({
+    document: dom.window.document,
+    window: dom.window,
+    bridge: {
+      getState: async () => state,
+      setConfig: async cfg => ({ config: cfg }),
+      translateBatch: async () => { batchCalled++; return { translations: {} }; }
+    }
+  });
+  ctrl.start();
+  await waitUntil(() => dom.window.document.getElementById('hydrated-desc').textContent.startsWith('预热译文：'));
+  assert.equal(batchCalled, 0, 'Hydrated prewarmed skill must translate synchronously with zero translateBatch calls');
 });
