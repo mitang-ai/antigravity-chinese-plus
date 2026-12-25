@@ -196,11 +196,11 @@ test('Live translator translates plugin-detail markdown & prompts with inline co
   assert.equal(doc.querySelector('[data-testid="plugin-detail"] [data-markdown-root] p').textContent,
     '使用 android create 快速初始化现代 Android 项目。');
 
-  // 5. 悬浮控制栏位置（右下角安全区）与浅色/深色主题自适应验证
+  // 5. 悬浮控制栏安全底部居中位置（绝不压住右侧聊天发送区）与浅色/深色主题自适应验证
   const bar = doc.getElementById('agy-live-translate-bar');
   assert.ok(bar, '详情页悬浮控制条应挂载在 body 上');
-  assert.equal(bar.style.bottom, '22px');
-  assert.equal(bar.style.right, '28px');
+  assert.equal(bar.style.bottom, '18px');
+  assert.equal(bar.style.left, '50%');
   assert.equal(bar.style.top, '');
   // 默认浅色模式验证（白底深字）
   assert.ok(bar.style.background.includes('255, 255, 255'));
@@ -214,6 +214,81 @@ test('Live translator translates plugin-detail markdown & prompts with inline co
   assert.equal(bar.querySelector('.agy-lt-status').style.display, 'none');
   bar.querySelector('.agy-lt-icon').click();
   assert.equal(bar.querySelector('.agy-lt-status').style.display, 'inline');
+
+  // 6. 卸载插件详情页切回聊天界面后，悬浮控制条必须立即隐藏
+  const detailNode = doc.querySelector('[data-testid="plugin-detail"]');
+  detailNode.remove();
+  await waitUntil(() => bar.style.display === 'none');
+  assert.equal(bar.style.display, 'none');
+});
+
+test('Live translator translates multi-segment plugin-detail (prompts, overview, commands, markdown) completely and recovers on React reuse', async t => {
+  const dom = new JSDOM(`<!doctype html><html><body>
+    <div id="app">
+      <div data-testid="plugin-detail">
+        <p class="text-muted-foreground leading-relaxed">Search, upload, download, and share files.</p>
+        <div data-testid="plugin-suggested-prompt-list">
+          <button data-testid="plugin-suggested-prompt-row"><span class="truncate">Find last quarter's budget and share it with Alex</span></button>
+          <button data-testid="plugin-suggested-prompt-row"><span class="truncate">Move this week's design exports into the Launch folder</span></button>
+          <button data-testid="plugin-suggested-prompt-row"><span class="truncate">Download the Q3 report as a PDF</span></button>
+        </div>
+        <div>
+          <p id="overview-p">Find and organize your Google Drive. Search across your files, tidy up folders, share them with the right people, and download or export them as PDF, CSV, or Markdown.</p>
+        </div>
+        <div>
+          <span data-testid="doc-row-title">/gdrive</span>
+          <span id="cmd-desc" class="text-muted-foreground">Browse, search, and manage Google Drive files and folders.</span>
+        </div>
+        <div data-markdown-root>
+          <p id="md-p">Run <code>/gdrive search</code> to locate files quickly.</p>
+        </div>
+      </div>
+    </div>
+  </body></html>`, { url: 'https://127.0.0.1/customizations/plugins/google-drive' });
+  t.after(() => dom.window.close());
+
+  const dict = {
+    'Search, upload, download, and share files.': '搜索、上传、下载和共享文件。',
+    "Find last quarter's budget and share it with Alex": '查找上季度的预算并与 Alex 分享',
+    "Move this week's design exports into the Launch folder": '将本周的设计导出移至 Launch 文件夹中',
+    'Download the Q3 report as a PDF': '下载 PDF 格式的第三季度报告',
+    'Find and organize your Google Drive. Search across your files, tidy up folders, share them with the right people, and download or export them as PDF, CSV, or Markdown.': '查找并整理您的 Google 云端硬盘。搜索文件、整理文件夹、与合适的人共享，以及下载或导出为 PDF、CSV 或 Markdown。',
+    'Browse, search, and manage Google Drive files and folders.': '浏览、搜索和管理 Google 云端硬盘文件和文件夹。',
+    'Run ⟦0⟧ to locate files quickly.': '运行 ⟦0⟧ 快速定位文件。',
+    'Review open pull requests across connected repositories.': '评审已关联仓库中的未合并拉取请求。'
+  };
+
+  const bridge = {
+    getState: async () => ({ config: { enabled: true, autoTranslatePluginDetails: true, autoTranslateSlashCommands: true }, stats: { cacheCount: 8 } }),
+    setConfig: async cfg => ({ config: cfg }),
+    translateBatch: async texts => ({
+      translations: Object.fromEntries(texts.filter(k => dict[k]).map(k => [k, dict[k]])),
+      cacheCount: 8
+    })
+  };
+
+  const doc = dom.window.document;
+  const ctrl = createLiveTranslatorController({ bridge, document: doc, window: dom.window });
+  ctrl.start();
+  await waitUntil(() => doc.getElementById('cmd-desc').textContent === '浏览、搜索和管理 Google 云端硬盘文件和文件夹。');
+
+  assert.deepEqual(
+    [...doc.querySelectorAll('[data-testid="plugin-suggested-prompt-row"]')].map(el => el.textContent),
+    [
+      '查找上季度的预算并与 Alex 分享',
+      '将本周的设计导出移至 Launch 文件夹中',
+      '下载 PDF 格式的第三季度报告'
+    ]
+  );
+  assert.equal(doc.getElementById('overview-p').textContent, dict['Find and organize your Google Drive. Search across your files, tidy up folders, share them with the right people, and download or export them as PDF, CSV, or Markdown.']);
+  assert.equal(doc.querySelector('[data-testid="doc-row-title"]').textContent, '/gdrive');
+  assert.equal(doc.getElementById('md-p').textContent, '运行 /gdrive search 快速定位文件。');
+
+  // React reuses #overview-p for another plugin
+  doc.getElementById('overview-p').textContent = 'Review open pull requests across connected repositories.';
+  ctrl.scanNow();
+  await waitUntil(() => doc.getElementById('overview-p').textContent === '评审已关联仓库中的未合并拉取请求。');
+  assert.equal(doc.getElementById('overview-p').textContent, '评审已关联仓库中的未合并拉取请求。');
 });
 
 test('Static dictionary translates built-in slash command descriptions including search-highlighted spans', async t => {

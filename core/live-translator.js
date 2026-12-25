@@ -159,10 +159,113 @@
     var scanTimer = null;
     var slashScanTimer = null;
     var toolbarRafId = null;
+    var toolbarSyncTimer = null;
     var cachedIsDark = null;
     var observer = null;
     var themeObserver = null;
     var toolbarEl = null;
+    var activeDetailEl = null;
+
+    function hasRealLayoutEngine() {
+      try {
+        if (!targetDoc.body || typeof targetDoc.body.getBoundingClientRect !== 'function') return false;
+        var br = targetDoc.body.getBoundingClientRect();
+        return br.width > 0 || br.height > 0;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function isElementActuallyVisible(el) {
+      if (!el || !el.isConnected) return false;
+      var win = targetDoc.defaultView || targetRoot;
+      var cur = el;
+      while (cur && cur.nodeType === 1) {
+        if (cur.hasAttribute && (cur.hasAttribute('hidden') || cur.getAttribute('aria-hidden') === 'true')) {
+          return false;
+        }
+        if (win && typeof win.getComputedStyle === 'function') {
+          try {
+            var cs = win.getComputedStyle(cur);
+            if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse' || cs.opacity === '0')) {
+              return false;
+            }
+          } catch (_) {}
+        }
+        cur = cur.parentElement;
+      }
+      if (hasRealLayoutEngine() && typeof el.getBoundingClientRect === 'function') {
+        try {
+          var rect = el.getBoundingClientRect();
+          if (rect.width < 80 || rect.height < 80) return false;
+          var winW = (targetRoot && targetRoot.innerWidth) || (targetDoc.documentElement && targetDoc.documentElement.clientWidth) || 0;
+          var winH = (targetRoot && targetRoot.innerHeight) || (targetDoc.documentElement && targetDoc.documentElement.clientHeight) || 0;
+          if (winW > 0 && winH > 0) {
+            if (rect.bottom <= 20 || rect.right <= 20 || rect.top >= winH - 20 || rect.left >= winW - 20) {
+              return false;
+            }
+          }
+        } catch (_) {}
+      }
+      return true;
+    }
+
+    function isDetailObscuredByChat(detailEl) {
+      if (!detailEl || !hasRealLayoutEngine()) return false;
+      try {
+        var composer = targetDoc.querySelector('[data-lexical-editor="true"]');
+        if (!composer || !isElementActuallyVisible(composer)) return false;
+        var dRect = detailEl.getBoundingClientRect();
+        var cRect = composer.getBoundingClientRect();
+        if (cRect.width < 40 || cRect.height < 16) return false;
+        // 若聊天输入框的水平/垂直区域落在所谓 plugin-detail 区域内部，说明当前处于对话界面（残留的旧详情节点被覆盖）
+        var overlapX = Math.max(0, Math.min(dRect.right, cRect.right) - Math.max(dRect.left, cRect.left));
+        var overlapY = Math.max(0, Math.min(dRect.bottom, cRect.bottom) - Math.max(dRect.top, cRect.top));
+        return (overlapX * overlapY) > (cRect.width * cRect.height * 0.25);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function findVisiblePluginDetail() {
+      if (!targetDoc || !targetDoc.querySelectorAll) return null;
+      var details = targetDoc.querySelectorAll('[data-testid="plugin-detail"]');
+      for (var i = 0; i < details.length; i++) {
+        var el = details[i];
+        if (isElementActuallyVisible(el) && !isDetailObscuredByChat(el)) {
+          return el;
+        }
+      }
+      return null;
+    }
+
+    function hideToolbar() {
+      activeDetailEl = null;
+      if (toolbarEl) toolbarEl.style.display = 'none';
+      cachedIsDark = null;
+    }
+
+    function positionToolbarForDetail(bar, detailEl) {
+      if (!bar || !detailEl || !hasRealLayoutEngine() || typeof detailEl.getBoundingClientRect !== 'function') {
+        return;
+      }
+      try {
+        var rect = detailEl.getBoundingClientRect();
+        var winW = (targetRoot && targetRoot.innerWidth) || (targetDoc.documentElement && targetDoc.documentElement.clientWidth) || 0;
+        var winH = (targetRoot && targetRoot.innerHeight) || (targetDoc.documentElement && targetDoc.documentElement.clientHeight) || 0;
+        if (rect.width < 80 || winW <= 0 || winH <= 0) return;
+        // 锚定在可见插件详情面板自身的底部居中安全区，物理上绝不侵入右侧对话发送区
+        var centerX = Math.round(rect.left + rect.width / 2);
+        var minX = Math.min(winW - 24, Math.max(24, Math.round(rect.left + 80)));
+        var maxX = Math.max(minX, Math.min(winW - 24, Math.round(rect.right - 80)));
+        centerX = Math.max(minX, Math.min(maxX, centerX));
+        var bottomOffset = Math.max(18, Math.min(winH - 56, Math.round(winH - rect.bottom + 18)));
+        bar.style.left = centerX + 'px';
+        bar.style.right = 'auto';
+        bar.style.bottom = bottomOffset + 'px';
+        bar.style.transform = 'translateX(-50%)';
+      } catch (_) {}
+    }
 
     function isInPluginDetailContext(el) {
       if (!el || !el.closest) return false;
@@ -272,6 +375,7 @@
       }
       var fresh = extractTemplateAndTokens(cloneHost);
       applyTranslatedTemplate(el, translatedTemplate, fresh.tokens, targetDoc);
+      stored.zhRendered = normalizeSpace(el.textContent || '');
       return true;
     }
 
@@ -354,7 +458,9 @@
             if (zh) {
               memoryCache.set(key, zh);
               translatedValuesSet.add(normalizeSpace(zh));
-              targets.forEach(function (desc) { applyDescriptor(desc, zh); });
+              targets.forEach(function (desc) {
+                try { applyDescriptor(desc, zh); } catch (_) {}
+              });
             } else if (!res || (!res.rateLimited && !res.error)) {
               missingCache.add(key);
             }
@@ -386,29 +492,43 @@
       }
     }
 
-    function handleMarkdownContainer(mdRoot, inDetail) {
+    function handleSingleBlock(block, inDetail) {
+      if (!block || !block.isConnected) return;
+      if (isExcludedInsideDetail(block)) return;
+      // 仅处理不包含嵌套同级块元素的叶子段落/列表项文本，避免父子双重替换
+      if (block.querySelector && block.querySelector('p, h1, h2, h3, h4, h5, h6, blockquote, ul, ol, table')) {
+        return;
+      }
+      if (state.showOriginalInDetail) {
+        restoreBlockElement(block);
+        return;
+      }
+      if (blockSnapshots.has(block)) {
+        var prevSnap = blockSnapshots.get(block);
+        var curRendered = normalizeSpace(block.textContent || '');
+        if ((prevSnap.zhRendered && curRendered === prevSnap.zhRendered) || !needsLiveTranslation(curRendered)) {
+          return;
+        }
+        // React 复用节点并覆写为新英文内容时清除旧快照重新翻译
+        blockSnapshots.delete(block);
+      }
+      var snap = extractTemplateAndTokens(block);
+      if (!needsLiveTranslation(snap.template)) return;
+      var cached = memoryCache.get(snap.template);
+      if (cached) {
+        applyBlockTranslation(block, snap, cached);
+      } else {
+        enqueueTranslation(snap.template, { kind: 'block', el: block, snap: snap, inDetail: inDetail });
+      }
+    }
+
+    function handleMarkdownContainer(mdRoot, inDetail, handledEls) {
       if (!mdRoot || !mdRoot.querySelectorAll) return;
       var blocks = mdRoot.querySelectorAll(BLOCK_SELECTOR);
       for (var i = 0; i < blocks.length; i++) {
         var block = blocks[i];
-        if (isExcludedInsideDetail(block)) continue;
-        // 仅处理不包含嵌套同级块元素的叶子段落/列表项文本，避免父子双重替换
-        if (block.querySelector && block.querySelector('p, h1, h2, h3, h4, h5, h6, blockquote, ul, ol, table')) {
-          continue;
-        }
-        if (state.showOriginalInDetail) {
-          restoreBlockElement(block);
-          continue;
-        }
-        if (blockSnapshots.has(block)) continue;
-        var snap = extractTemplateAndTokens(block);
-        if (!needsLiveTranslation(snap.template)) continue;
-        var cached = memoryCache.get(snap.template);
-        if (cached) {
-          applyBlockTranslation(block, snap, cached);
-        } else {
-          enqueueTranslation(snap.template, { kind: 'block', el: block, snap: snap, inDetail: inDetail });
-        }
+        if (handledEls) handledEls.add(block);
+        handleSingleBlock(block, inDetail);
       }
     }
 
@@ -432,35 +552,53 @@
         var detailContainers = targetDoc.querySelectorAll('[data-testid="plugin-detail"], [role="dialog"]');
         for (var di = 0; di < detailContainers.length; di++) {
           var container = detailContainers[di];
+          if (!isElementActuallyVisible(container)) continue;
           if (container.getAttribute('data-testid') !== 'plugin-detail' &&
               !(container.querySelector && container.querySelector('[data-testid="doc-row-modal"]'))) {
             continue;
           }
-          // 1a. 头部描述 & 弹窗简介
-          var intros = container.querySelectorAll('p.text-muted-foreground.leading-relaxed:not([data-testid="third-party-tools-disclaimer"])');
+          var handledEls = new Set();
+          // 1a. 头部描述 & 弹窗简介（排除 Markdown 内部段落，交由 1d 带行内代码保护处理）
+          var intros = container.querySelectorAll('p.leading-relaxed:not([data-testid="third-party-tools-disclaimer"])');
           for (var ii = 0; ii < intros.length; ii++) {
+            if (intros[ii].closest && intros[ii].closest('[data-markdown-root]')) continue;
+            handledEls.add(intros[ii]);
             handleLeafElement(intros[ii], true);
           }
           // 1b. 示例提示词（保留点击传递英文原提示词闭包不受影响）
           var prompts = container.querySelectorAll('[data-testid="plugin-suggested-prompt-row"]');
           for (var pi = 0; pi < prompts.length; pi++) {
             var labelSpan = prompts[pi].querySelector('span.truncate') || prompts[pi];
+            handledEls.add(prompts[pi]);
+            handledEls.add(labelSpan);
             handleLeafElement(labelSpan, true);
           }
-          // 1c. 技能/命令/智能体/规则行描述
-          var rowDescs = container.querySelectorAll('[data-testid="doc-row-title"] ~ span.text-muted-foreground');
+          // 1c. 技能/命令/智能体/规则行描述（兼容 span / div / p 等不同布局变体）
+          var rowDescs = container.querySelectorAll('[data-testid="doc-row-title"] ~ span.text-muted-foreground, [data-testid="doc-row-title"] ~ div.text-muted-foreground, [data-testid="doc-row-title"] ~ p.text-muted-foreground');
           for (var ri = 0; ri < rowDescs.length; ri++) {
+            handledEls.add(rowDescs[ri]);
             handleLeafElement(rowDescs[ri], true);
           }
           // 1d. Markdown 正文
           var mdRoots = container.querySelectorAll('[data-markdown-root]');
           for (var mi = 0; mi < mdRoots.length; mi++) {
-            handleMarkdownContainer(mdRoots[mi], true);
+            handleMarkdownContainer(mdRoots[mi], true, handledEls);
+          }
+          // 1e. 兜底扫描详情页内非 Markdown 区域的普通说明段落/列表（例如概览正文、技能页正文）
+          var extraBlocks = container.querySelectorAll('p, li, blockquote, summary');
+          for (var ei = 0; ei < extraBlocks.length; ei++) {
+            var eb = extraBlocks[ei];
+            if (handledEls.has(eb)) continue;
+            if (eb.closest && eb.closest('[data-markdown-root], button, [role="tab"], nav, footer, [data-testid="plugin-suggested-prompt-row"], [data-testid="doc-row-title"]')) {
+              continue;
+            }
+            handledEls.add(eb);
+            handleSingleBlock(eb, true);
           }
         }
 
-        // 1e. 自定义扩展市场/已安装卡片与精选卡片中未被静态词典覆盖的英文简介
-        var cardDescs = targetDoc.querySelectorAll('[data-testid="customization-card"][data-card-name] div.text-sm.text-muted-foreground.truncate, [data-testid="featured-carousel"] [role="tabpanel"] p.text-muted-foreground.line-clamp-3[title]');
+        // 1f. 自定义扩展市场/已安装卡片与精选卡片中未被静态词典覆盖的英文简介
+        var cardDescs = targetDoc.querySelectorAll('[data-testid="customization-card"][data-card-name] div.text-sm.text-muted-foreground.truncate, [data-testid="workspace-customizations-view"] div.text-sm.text-muted-foreground.line-clamp-2, [data-testid="featured-carousel"] [role="tabpanel"] p.text-muted-foreground.line-clamp-3[title]');
         for (var ci = 0; ci < cardDescs.length; ci++) {
           handleLeafElement(cardDescs[ci], false);
         }
@@ -487,22 +625,31 @@
       }, 120);
     }
 
-    function countTranslatedInDetail() {
-      var detail = targetDoc.querySelector('[data-testid="plugin-detail"]');
+    function scheduleToolbarSync(delayMs) {
+      if (toolbarSyncTimer) clearTimeout(toolbarSyncTimer);
+      toolbarSyncTimer = setTimeout(function () {
+        toolbarSyncTimer = null;
+        updateToolbar();
+      }, typeof delayMs === 'number' ? delayMs : 40);
+    }
+
+    function countTranslatedInDetail(detailEl) {
+      var detail = detailEl || findVisiblePluginDetail();
       if (!detail) return 0;
-      var count = 0;
+      var counted = new Set();
       var mdBlocks = detail.querySelectorAll(BLOCK_SELECTOR);
       for (var i = 0; i < mdBlocks.length; i++) {
-        if (blockSnapshots.has(mdBlocks[i])) count++;
+        if (blockSnapshots.has(mdBlocks[i])) counted.add(mdBlocks[i]);
       }
-      var leaves = detail.querySelectorAll('p.leading-relaxed, [data-testid="plugin-suggested-prompt-row"], [data-testid="doc-row-title"] ~ span.text-muted-foreground');
+      var leaves = detail.querySelectorAll('p.leading-relaxed, [data-testid="plugin-suggested-prompt-row"], [data-testid="doc-row-title"] ~ span.text-muted-foreground, [data-testid="doc-row-title"] ~ div.text-muted-foreground, [data-testid="doc-row-title"] ~ p.text-muted-foreground');
       for (var j = 0; j < leaves.length; j++) {
+        if (counted.has(leaves[j])) continue;
         var nodes = collectLeafTextNodes(leaves[j]);
         for (var k = 0; k < nodes.length; k++) {
-          if (leafSnapshots.has(nodes[k])) { count++; break; }
+          if (leafSnapshots.has(nodes[k])) { counted.add(leaves[j]); break; }
         }
       }
-      return count;
+      return counted.size;
     }
 
     function detectIsDarkTheme(detailEl) {
@@ -634,11 +781,12 @@
       var bar = targetDoc.createElement('div');
       bar.id = 'agy-live-translate-bar';
       bar.setAttribute('data-ag-localization-skip', '1');
-      // 固定置于详情页右下角留白安全区，绝不遮挡右上角“打开 IDE”、窗口控制或页面“添加”按钮
+      // 锚定在可见插件详情面板底部居中安全区，物理隔离右侧对话发送区与右上角操作区
       bar.style.cssText = [
         'position:fixed',
-        'bottom:22px',
-        'right:28px',
+        'bottom:18px',
+        'left:50%',
+        'transform:translateX(-50%)',
         'z-index:9999',
         'display:none',
         'align-items:center',
@@ -751,14 +899,15 @@
     }
 
     function updateToolbar(forceThemeRefresh) {
-      var detail = targetDoc.querySelector('[data-testid="plugin-detail"]');
+      var detail = findVisiblePluginDetail();
       if (!detail) {
-        if (toolbarEl) toolbarEl.style.display = 'none';
-        cachedIsDark = null;
+        hideToolbar();
         return;
       }
+      activeDetailEl = detail;
       var bar = ensureToolbar();
       if (!bar) return;
+      positionToolbarForDetail(bar, detail);
       if (forceThemeRefresh || cachedIsDark === null) {
         cachedIsDark = detectIsDarkTheme(detail);
         applyToolbarTheme(bar, cachedIsDark);
@@ -794,7 +943,7 @@
       collapseBtn.style.display = 'inline-flex';
       collapseBtn.style.color = p.muted;
 
-      var cnt = countTranslatedInDetail();
+      var cnt = countTranslatedInDetail(detail);
 
       if (!state.enabled) {
         statusSpan.textContent = '详情翻译已暂停';
@@ -857,10 +1006,19 @@
         observer = new MO(function (mutations) {
           var needFullScan = false;
           var needSlashScan = false;
+          var needToolbarSync = false;
+          var toolbarVisible = !!(toolbarEl && toolbarEl.style.display !== 'none');
+          if (toolbarVisible && activeDetailEl && !activeDetailEl.isConnected) {
+            hideToolbar();
+            toolbarVisible = false;
+          }
           for (var i = 0; i < mutations.length; i++) {
             var mut = mutations[i];
             var t = mut.target;
             if (toolbarEl && (t === toolbarEl || (toolbarEl.contains && toolbarEl.contains(t)))) continue;
+            if (toolbarVisible && mut.removedNodes && mut.removedNodes.length > 0) {
+              needToolbarSync = true;
+            }
             if (t && t.nodeType === 1 && t.closest) {
               if (t.closest('[data-mention-menu]')) {
                 needSlashScan = true;
@@ -891,6 +1049,7 @@
           }
           if (needFullScan) scheduleScan();
           else if (needSlashScan) scheduleSlashScan();
+          if (needToolbarSync && !needFullScan) scheduleToolbarSync(20);
         });
         // 彻底移除全文档 subtree attributes 监听，避免按键、光标、hover 触发全文档属性风暴
         observer.observe(targetDoc.documentElement, {
@@ -924,6 +1083,33 @@
             });
           }
         } catch (_) {}
+      }
+      if (targetRoot && targetRoot.addEventListener) {
+        var onRouteOrResize = function () {
+          if (toolbarEl && toolbarEl.style.display !== 'none') {
+            scheduleToolbarSync(40);
+          }
+        };
+        targetRoot.addEventListener('popstate', onRouteOrResize, { passive: true });
+        targetRoot.addEventListener('hashchange', onRouteOrResize, { passive: true });
+        targetRoot.addEventListener('resize', onRouteOrResize, { passive: true });
+      }
+      if (targetDoc && targetDoc.addEventListener) {
+        // 仅在悬浮条处于可见状态时介入：一旦用户点击返回或切换回对话标签页，立即隐藏悬浮条（隐藏状态下零开销）
+        targetDoc.addEventListener('click', function (ev) {
+          if (!toolbarEl || toolbarEl.style.display === 'none') return;
+          if (ev && ev.target && (ev.target === toolbarEl || (toolbarEl.contains && toolbarEl.contains(ev.target)))) return;
+          scheduleToolbarSync(50);
+          setTimeout(function () {
+            if (toolbarEl && toolbarEl.style.display !== 'none') updateToolbar();
+          }, 220);
+        }, { capture: true, passive: true });
+        targetDoc.addEventListener('keydown', function (ev) {
+          if (!toolbarEl || toolbarEl.style.display === 'none') return;
+          if (ev && (ev.key === 'Escape' || ev.ctrlKey || ev.metaKey || ev.altKey)) {
+            scheduleToolbarSync(80);
+          }
+        }, { passive: true });
       }
       // 首次延迟扫描，确保与 i18n-runtime 静态翻译顺序协调（静态优先）
       setTimeout(scanDocument, 120);
