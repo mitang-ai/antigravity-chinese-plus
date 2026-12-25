@@ -239,9 +239,25 @@ test('Live translator translates multi-segment plugin-detail (prompts, overview,
           <span data-testid="doc-row-title">/gdrive</span>
           <span id="cmd-desc" class="text-muted-foreground">Browse, search, and manage Google Drive files and folders.</span>
         </div>
+        <div id="ui-plugins-tab">
+          <button type="button" class="flex items-center gap-2">
+            <span id="ui-plugin-title-1" class="font-medium truncate">Android Compose Preview</span>
+            <span id="ui-plugin-desc-1" class="text-muted-foreground truncate">Renders Jetpack Compose previews with \`android preview\` and shows them in a pane.</span>
+          </button>
+          <button type="button" class="flex items-center gap-2">
+            <span id="ui-plugin-title-2" class="font-medium truncate">Android Device Hub</span>
+            <span id="ui-plugin-desc-2" class="text-muted-foreground truncate">Sidecar for managing Android Virtual Devices (list, start, stop, create, remove) via the android CLI.</span>
+          </button>
+        </div>
         <div data-markdown-root>
           <p id="md-p">Run <code>/gdrive search</code> to locate files quickly.</p>
         </div>
+        <footer>
+          <dd data-testid="plugin-detail-footer-author">Android Developer Tools Team</dd>
+        </footer>
+      </div>
+      <div role="dialog" id="sidecar-modal">
+        <p id="sidecar-modal-desc" class="text-muted-foreground">Inspect live Android Compose preview frames without leaving the workspace.</p>
       </div>
     </div>
   </body></html>`, { url: 'https://127.0.0.1/customizations/plugins/google-drive' });
@@ -254,23 +270,26 @@ test('Live translator translates multi-segment plugin-detail (prompts, overview,
     'Download the Q3 report as a PDF': '下载 PDF 格式的第三季度报告',
     'Find and organize your Google Drive. Search across your files, tidy up folders, share them with the right people, and download or export them as PDF, CSV, or Markdown.': '查找并整理您的 Google 云端硬盘。搜索文件、整理文件夹、与合适的人共享，以及下载或导出为 PDF、CSV 或 Markdown。',
     'Browse, search, and manage Google Drive files and folders.': '浏览、搜索和管理 Google 云端硬盘文件和文件夹。',
+    'Renders Jetpack Compose previews with `android preview` and shows them in a pane.': '使用 `android preview` 渲染 Jetpack Compose 预览并在侧边面板中展示。',
+    'Sidecar for managing Android Virtual Devices (list, start, stop, create, remove) via the android CLI.': '用于通过 android CLI 管理 Android 虚拟设备（列表、启动、停止、创建、删除）的辅助侧边服务。',
+    'Inspect live Android Compose preview frames without leaving the workspace.': '无需离开工作区即可实时查看 Android Compose 预览画面。',
     'Run ⟦0⟧ to locate files quickly.': '运行 ⟦0⟧ 快速定位文件。',
     'Review open pull requests across connected repositories.': '评审已关联仓库中的未合并拉取请求。'
   };
 
   const bridge = {
-    getState: async () => ({ config: { enabled: true, autoTranslatePluginDetails: true, autoTranslateSlashCommands: true }, stats: { cacheCount: 8 } }),
+    getState: async () => ({ config: { enabled: true, autoTranslatePluginDetails: true, autoTranslateSlashCommands: true }, stats: { cacheCount: 11 } }),
     setConfig: async cfg => ({ config: cfg }),
     translateBatch: async texts => ({
       translations: Object.fromEntries(texts.filter(k => dict[k]).map(k => [k, dict[k]])),
-      cacheCount: 8
+      cacheCount: 11
     })
   };
 
   const doc = dom.window.document;
   const ctrl = createLiveTranslatorController({ bridge, document: doc, window: dom.window });
   ctrl.start();
-  await waitUntil(() => doc.getElementById('cmd-desc').textContent === '浏览、搜索和管理 Google 云端硬盘文件和文件夹。');
+  await waitUntil(() => doc.getElementById('sidecar-modal-desc').textContent === '无需离开工作区即可实时查看 Android Compose 预览画面。');
 
   assert.deepEqual(
     [...doc.querySelectorAll('[data-testid="plugin-suggested-prompt-row"]')].map(el => el.textContent),
@@ -282,6 +301,12 @@ test('Live translator translates multi-segment plugin-detail (prompts, overview,
   );
   assert.equal(doc.getElementById('overview-p').textContent, dict['Find and organize your Google Drive. Search across your files, tidy up folders, share them with the right people, and download or export them as PDF, CSV, or Markdown.']);
   assert.equal(doc.querySelector('[data-testid="doc-row-title"]').textContent, '/gdrive');
+  assert.equal(doc.getElementById('ui-plugin-title-1').textContent, 'Android Compose Preview');
+  assert.equal(doc.getElementById('ui-plugin-desc-1').textContent, '使用 `android preview` 渲染 Jetpack Compose 预览并在侧边面板中展示。');
+  assert.equal(doc.getElementById('ui-plugin-title-2').textContent, 'Android Device Hub');
+  assert.equal(doc.getElementById('ui-plugin-desc-2').textContent, '用于通过 android CLI 管理 Android 虚拟设备（列表、启动、停止、创建、删除）的辅助侧边服务。');
+  assert.equal(doc.getElementById('sidecar-modal-desc').textContent, '无需离开工作区即可实时查看 Android Compose 预览画面。');
+  assert.equal(doc.querySelector('[data-testid="plugin-detail-footer-author"]').textContent, 'Android Developer Tools Team');
   assert.equal(doc.getElementById('md-p').textContent, '运行 /gdrive search 快速定位文件。');
 
   // React reuses #overview-p for another plugin

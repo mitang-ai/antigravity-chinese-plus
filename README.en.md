@@ -10,7 +10,7 @@
 
 <p>
   <a href="https://github.com/mitang-ai/antigravity-chinese-plus/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mitang-ai/antigravity-chinese-plus/ci.yml?branch=main&amp;label=CI&amp;logo=github" alt="CI Status"></a>
-  <img src="https://img.shields.io/badge/Version-v3.14.1-2563eb" alt="Version v3.14.1">
+  <img src="https://img.shields.io/badge/Version-v3.14.2-2563eb" alt="Version v3.14.2">
   <img src="https://img.shields.io/badge/Antigravity_App-2.43.1-10b981" alt="Targets Antigravity 2.43.1">
   <img src="https://img.shields.io/badge/Dict-6%2C294_Exact_%7C_604_Rules-7c3aed" alt="6294 exact entries and 604 rules">
   <img src="https://img.shields.io/badge/Slash_Menu-50%C3%97_Fewer_Events-f59e0b" alt="50x fewer cross-isolation events">

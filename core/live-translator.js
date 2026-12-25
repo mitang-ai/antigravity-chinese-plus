@@ -61,6 +61,28 @@
     return true;
   }
 
+  /**
+   * 判定通用兜底候选项是否为真实英文说明短语/句子（排除短徽章、纯标识符、版本号与纯插件名称）
+   */
+  function isGenericDescriptionPhrase(text, strictSentence) {
+    var norm = normalizeSpace(text);
+    if (!needsLiveTranslation(norm)) return false;
+    // 跳过纯斜杠命令、包名、路径、版本号或单标识符
+    if (/^(\/|@)?[a-z0-9._\/-]+$/i.test(norm)) return false;
+    if (/^v?\d+(\.\d+)+([\w.-]*)?$/i.test(norm)) return false;
+    var words = norm.split(/\s+/).filter(Boolean);
+    if (strictSentence) {
+      // 非 muted 截断行（如 span.truncate）：要求至少 4 个词，或至少 3 个词且含句内标点/反引号代码，避免误翻如 "Android Compose Preview" 的标题
+      if (words.length >= 4) return true;
+      if (words.length >= 3 && /[.,:;()—–`?!]/.test(norm)) return true;
+      return false;
+    }
+    // muted 说明文本：要求至少 2 个词且含至少 8 个拉丁字母，或含标点/反引号
+    if (words.length < 2) return false;
+    var latin = (norm.match(/[a-zA-Z]/g) || []).length;
+    return latin >= 8;
+  }
+
   var INLINE_TOKEN_TAGS = {
     'CODE': 1, 'KBD': 1, 'SAMP': 1, 'VAR': 1, 'IMG': 1, 'SVG': 1
   };
@@ -254,15 +276,14 @@
         var winW = (targetRoot && targetRoot.innerWidth) || (targetDoc.documentElement && targetDoc.documentElement.clientWidth) || 0;
         var winH = (targetRoot && targetRoot.innerHeight) || (targetDoc.documentElement && targetDoc.documentElement.clientHeight) || 0;
         if (rect.width < 80 || winW <= 0 || winH <= 0) return;
-        // 锚定在可见插件详情面板自身的底部居中安全区，物理上绝不侵入右侧对话发送区
+        // 锚定在可见插件详情面板水平居中 + 视口底部安全区，短页签下也不上浮遮挡内容，且绝不侵入右侧对话发送区
         var centerX = Math.round(rect.left + rect.width / 2);
         var minX = Math.min(winW - 24, Math.max(24, Math.round(rect.left + 80)));
         var maxX = Math.max(minX, Math.min(winW - 24, Math.round(rect.right - 80)));
         centerX = Math.max(minX, Math.min(maxX, centerX));
-        var bottomOffset = Math.max(18, Math.min(winH - 56, Math.round(winH - rect.bottom + 18)));
         bar.style.left = centerX + 'px';
         bar.style.right = 'auto';
-        bar.style.bottom = bottomOffset + 'px';
+        bar.style.bottom = '18px';
         bar.style.transform = 'translateX(-50%)';
       } catch (_) {}
     }
@@ -276,7 +297,22 @@
 
     function isExcludedInsideDetail(el) {
       if (!el || !el.closest) return true;
-      if (el.closest('pre, code, kbd, samp, [data-ag-localization-skip], [data-testid="plugin-detail-footer-author"], [data-testid="plugin-detail-footer-version"], [data-testid="third-party-tools-disclaimer"]')) {
+      if (el.closest('pre, code, kbd, samp, svg, [data-ag-localization-skip], [data-companion-skip], [data-testid="plugin-detail-footer-author"], [data-testid="plugin-detail-footer-version"], [data-testid="third-party-tools-disclaimer"], footer')) {
+        return true;
+      }
+      return false;
+    }
+
+    function isLeafDescriptionElement(el) {
+      if (!el || !el.querySelector) return false;
+      // 仅处理最内层文本容器，绝不覆盖同时包含标题与描述的外层容器
+      return !el.querySelector('p, div, ul, ol, li, table, section, article, pre, h1, h2, h3, h4, h5, h6, [data-testid="doc-row-title"]');
+    }
+
+    function looksLikeRowTitle(el) {
+      if (!el) return false;
+      var cls = typeof el.className === 'string' ? el.className : '';
+      if (/\b(font-medium|font-semibold|font-bold|text-foreground)\b/.test(cls) && !/\btext-muted-foreground\b/.test(cls)) {
         return true;
       }
       return false;
@@ -547,21 +583,24 @@
       updateToolbar(forceThemeRefresh);
       if (!state.enabled) return;
 
-      // 1. 插件/技能详情页 & 技能详情弹窗（支持原文/译文开关）
+      // 1. 插件/技能详情页 & 插件子项弹窗（概览 / 技能 / 命令 / UI 插件 / MCP / 钩子 / 智能体 / 规则 全覆盖）
       if (state.autoTranslatePluginDetails) {
+        var hasVisibleDetail = !!findVisiblePluginDetail();
         var detailContainers = targetDoc.querySelectorAll('[data-testid="plugin-detail"], [role="dialog"]');
         for (var di = 0; di < detailContainers.length; di++) {
           var container = detailContainers[di];
           if (!isElementActuallyVisible(container)) continue;
-          if (container.getAttribute('data-testid') !== 'plugin-detail' &&
-              !(container.querySelector && container.querySelector('[data-testid="doc-row-modal"]'))) {
+          var isPluginDetail = container.getAttribute('data-testid') === 'plugin-detail';
+          if (!isPluginDetail &&
+              !(container.querySelector && container.querySelector('[data-testid="doc-row-modal"]')) &&
+              !hasVisibleDetail) {
             continue;
           }
           var handledEls = new Set();
           // 1a. 头部描述 & 弹窗简介（排除 Markdown 内部段落，交由 1d 带行内代码保护处理）
           var intros = container.querySelectorAll('p.leading-relaxed:not([data-testid="third-party-tools-disclaimer"])');
           for (var ii = 0; ii < intros.length; ii++) {
-            if (intros[ii].closest && intros[ii].closest('[data-markdown-root]')) continue;
+            if (intros[ii].closest && intros[ii].closest('[data-markdown-root], footer')) continue;
             handledEls.add(intros[ii]);
             handleLeafElement(intros[ii], true);
           }
@@ -573,23 +612,44 @@
             handledEls.add(labelSpan);
             handleLeafElement(labelSpan, true);
           }
-          // 1c. 技能/命令/智能体/规则行描述（兼容 span / div / p 等不同布局变体）
-          var rowDescs = container.querySelectorAll('[data-testid="doc-row-title"] ~ span.text-muted-foreground, [data-testid="doc-row-title"] ~ div.text-muted-foreground, [data-testid="doc-row-title"] ~ p.text-muted-foreground');
-          for (var ri = 0; ri < rowDescs.length; ri++) {
-            handledEls.add(rowDescs[ri]);
-            handleLeafElement(rowDescs[ri], true);
+          // 1c. 技能/命令/智能体/规则/UI 插件/MCP/钩子等全部行描述（摆脱对单一 doc-row-title testid 的硬依赖）
+          var explicitRowDescs = container.querySelectorAll('[data-testid="doc-row-title"] ~ span, [data-testid="doc-row-title"] ~ div, [data-testid="doc-row-title"] ~ p');
+          for (var ri = 0; ri < explicitRowDescs.length; ri++) {
+            var rEl = explicitRowDescs[ri];
+            if (handledEls.has(rEl) || isExcludedInsideDetail(rEl) || !isLeafDescriptionElement(rEl)) continue;
+            handledEls.add(rEl);
+            handleLeafElement(rEl, true);
           }
           // 1d. Markdown 正文
           var mdRoots = container.querySelectorAll('[data-markdown-root]');
           for (var mi = 0; mi < mdRoots.length; mi++) {
             handleMarkdownContainer(mdRoots[mi], true, handledEls);
           }
-          // 1e. 兜底扫描详情页内非 Markdown 区域的普通说明段落/列表（例如概览正文、技能页正文）
+          // 1e. 通用静音说明与行描述兜底（覆盖 UI 插件 Sidecar、MCP 服务器、Hooks、连接器、子项弹窗及任意新页签）
+          var genericDescs = container.querySelectorAll(
+            'span.text-muted-foreground, div.text-muted-foreground, p.text-muted-foreground, dd.text-muted-foreground, ' +
+            '[class*="text-muted"], [class*="line-clamp-"], span.truncate, div.truncate'
+          );
+          for (var gi = 0; gi < genericDescs.length; gi++) {
+            var gEl = genericDescs[gi];
+            if (handledEls.has(gEl) || isExcludedInsideDetail(gEl)) continue;
+            if (gEl.closest && gEl.closest('[data-markdown-root], [role="tab"], [role="tablist"], nav, [data-testid="doc-row-title"], [data-testid="plugin-suggested-prompt-row"]')) {
+              continue;
+            }
+            if (!isLeafDescriptionElement(gEl)) continue;
+            var isMuted = typeof gEl.className === 'string' && gEl.className.indexOf('text-muted') !== -1;
+            if (!isMuted && looksLikeRowTitle(gEl)) continue;
+            var gSource = getSourceForLeafElement(gEl);
+            if (!isGenericDescriptionPhrase(gSource, !isMuted)) continue;
+            handledEls.add(gEl);
+            handleLeafElement(gEl, true);
+          }
+          // 1f. 兜底扫描详情页内非 Markdown 区域的普通说明段落/列表（例如概览正文、技能页正文）
           var extraBlocks = container.querySelectorAll('p, li, blockquote, summary');
           for (var ei = 0; ei < extraBlocks.length; ei++) {
             var eb = extraBlocks[ei];
-            if (handledEls.has(eb)) continue;
-            if (eb.closest && eb.closest('[data-markdown-root], button, [role="tab"], nav, footer, [data-testid="plugin-suggested-prompt-row"], [data-testid="doc-row-title"]')) {
+            if (handledEls.has(eb) || isExcludedInsideDetail(eb)) continue;
+            if (eb.closest && eb.closest('[data-markdown-root], [role="tab"], [role="tablist"], nav, [data-testid="plugin-suggested-prompt-row"], [data-testid="doc-row-title"]')) {
               continue;
             }
             handledEls.add(eb);
@@ -597,10 +657,19 @@
           }
         }
 
-        // 1f. 自定义扩展市场/已安装卡片与精选卡片中未被静态词典覆盖的英文简介
-        var cardDescs = targetDoc.querySelectorAll('[data-testid="customization-card"][data-card-name] div.text-sm.text-muted-foreground.truncate, [data-testid="workspace-customizations-view"] div.text-sm.text-muted-foreground.line-clamp-2, [data-testid="featured-carousel"] [role="tabpanel"] p.text-muted-foreground.line-clamp-3[title]');
+        // 1g. 自定义扩展市场/已安装卡片与精选卡片中未被静态词典覆盖的英文简介
+        var cardDescs = targetDoc.querySelectorAll(
+          '[data-testid="customization-card"] .text-muted-foreground, ' +
+          '[data-testid="workspace-customizations-view"] .text-muted-foreground.line-clamp-2, ' +
+          '[data-testid="workspace-customizations-view"] .text-muted-foreground.truncate, ' +
+          '[data-testid="featured-carousel"] .text-muted-foreground'
+        );
         for (var ci = 0; ci < cardDescs.length; ci++) {
-          handleLeafElement(cardDescs[ci], false);
+          var cEl = cardDescs[ci];
+          if (!isLeafDescriptionElement(cEl)) continue;
+          var cSource = getSourceForLeafElement(cEl);
+          if (!isGenericDescriptionPhrase(cSource, false)) continue;
+          handleLeafElement(cEl, false);
         }
       }
 
@@ -641,7 +710,12 @@
       for (var i = 0; i < mdBlocks.length; i++) {
         if (blockSnapshots.has(mdBlocks[i])) counted.add(mdBlocks[i]);
       }
-      var leaves = detail.querySelectorAll('p.leading-relaxed, [data-testid="plugin-suggested-prompt-row"], [data-testid="doc-row-title"] ~ span.text-muted-foreground, [data-testid="doc-row-title"] ~ div.text-muted-foreground, [data-testid="doc-row-title"] ~ p.text-muted-foreground');
+      var leaves = detail.querySelectorAll(
+        'p.leading-relaxed, [data-testid="plugin-suggested-prompt-row"], ' +
+        '[data-testid="doc-row-title"] ~ span, [data-testid="doc-row-title"] ~ div, [data-testid="doc-row-title"] ~ p, ' +
+        'span.text-muted-foreground, div.text-muted-foreground, p.text-muted-foreground, dd.text-muted-foreground, ' +
+        '[class*="text-muted"], [class*="line-clamp-"], span.truncate, div.truncate'
+      );
       for (var j = 0; j < leaves.length; j++) {
         if (counted.has(leaves[j])) continue;
         var nodes = collectLeafTextNodes(leaves[j]);
@@ -1002,7 +1076,7 @@
 
       var MO = targetRoot.MutationObserver || (typeof MutationObserver !== 'undefined' ? MutationObserver : null);
       if (MO && targetDoc.documentElement) {
-        var relevantScopeSel = '[data-testid="plugin-detail"], [role="dialog"], [data-testid="customization-card"], [data-testid="featured-carousel"]';
+        var relevantScopeSel = '[data-testid="plugin-detail"], [role="dialog"], [data-testid="customization-card"], [data-testid="workspace-customizations-view"], [data-testid="featured-carousel"]';
         observer = new MO(function (mutations) {
           var needFullScan = false;
           var needSlashScan = false;
@@ -1095,10 +1169,17 @@
         targetRoot.addEventListener('resize', onRouteOrResize, { passive: true });
       }
       if (targetDoc && targetDoc.addEventListener) {
-        // 仅在悬浮条处于可见状态时介入：一旦用户点击返回或切换回对话标签页，立即隐藏悬浮条（隐藏状态下零开销）
+        // 1. 插件详情页内切换页签（概览/技能/UI 插件/MCP/钩子）或展开折叠区时，即使 React 仅切换 CSS 属性也立刻触发扫描
+        // 2. 点击离开插件详情页返回对话时，立即隐藏悬浮条（其他页面隐藏状态下零开销）
         targetDoc.addEventListener('click', function (ev) {
+          var t = ev && ev.target;
+          if (toolbarEl && t && (t === toolbarEl || (toolbarEl.contains && toolbarEl.contains(t)))) return;
+          if (t && t.closest && t.closest('[data-testid="plugin-detail"], [data-testid="workspace-customizations-view"], [role="dialog"]')) {
+            scheduleScan();
+            setTimeout(scanDocument, 220);
+            return;
+          }
           if (!toolbarEl || toolbarEl.style.display === 'none') return;
-          if (ev && ev.target && (ev.target === toolbarEl || (toolbarEl.contains && toolbarEl.contains(ev.target)))) return;
           scheduleToolbarSync(50);
           setTimeout(function () {
             if (toolbarEl && toolbarEl.style.display !== 'none') updateToolbar();
